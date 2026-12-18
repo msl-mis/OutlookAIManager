@@ -113,6 +113,9 @@ if(!$hasPack){
     Add-Label "AI Model 資料夾（約 4.7 GB，只需複製一次）" 22|Out-Null
     # 預設找 OutlookAIManager\AI Model（舊名 AI加購包 也接受）；config.json 的 packSource 可改成共用資料夾。
     $packDefault=if($PackSource){$PackSource}else{[string]$cfg.packSource}
+    # 安裝程式記下的 AI Model 位置
+    $remembered=Join-Path $PSScriptRoot 'tone\pack-source.txt'
+    if(!$packDefault -and (Test-Path -LiteralPath $remembered)){$packDefault=(Get-Content -LiteralPath $remembered -Raw -Encoding utf8).Trim()}
     if(!$packDefault){$packDefault=if(Test-Path -LiteralPath (Join-Path $base 'AI加購包\SHA256SUMS.txt')){'AI加購包'}else{'AI Model'}}
     if(![IO.Path]::IsPathRooted($packDefault)){$packDefault=Join-Path $base $packDefault}
     $packBox=New-Object Windows.Forms.TextBox -Property @{Left=16;Top=$y;Width=490;Text=$(if(Test-Path -LiteralPath (Join-Path $packDefault 'SHA256SUMS.txt')){$packDefault}else{''})};$form.Controls.Add($packBox)

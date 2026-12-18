@@ -133,6 +133,11 @@ function Get-AiReply($mail,$entry){
 function Invoke-ToneFirstRun($base){
     $local=Join-Path $base 'local_ai'
     $pack=(Test-Path -Path (Join-Path $local 'models\*.gguf')) -or (Test-Path -LiteralPath (Join-Path $base 'AI Model\SHA256SUMS.txt')) -or (Test-Path -LiteralPath (Join-Path $base 'AI加購包\SHA256SUMS.txt'))
+    $remembered=Join-Path $local 'tone\pack-source.txt'
+    if(!$pack -and (Test-Path -LiteralPath $remembered)){
+        $src=(Get-Content -LiteralPath $remembered -Raw -Encoding utf8).Trim()
+        $pack=$src -and (Test-Path -LiteralPath (Join-Path $src 'SHA256SUMS.txt'))
+    }
     if(!$pack){return}
     $cmd=Join-Path $local 'AI語氣回信設定.cmd'
     try{

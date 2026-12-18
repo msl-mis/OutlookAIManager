@@ -360,12 +360,21 @@ internal class Setup : Form
 	}
 
 	// 找 AI 模型：安裝檔旁邊，或安裝目錄裡的「AI Model」資料夾（舊名「AI加購包」也接受）。
+	private string pickedPack;
+
 	private string FindPack()
 	{
+		if (pickedPack != null && File.Exists(Path.Combine(pickedPack, "SHA256SUMS.txt"))) return pickedPack;
 		foreach (string d in new string[] { Path.Combine(ExeDir(), PackName), Path.Combine(target, PackName), Path.Combine(ExeDir(), OldPackName), Path.Combine(target, OldPackName) })
 		{
 			if (File.Exists(Path.Combine(d, "SHA256SUMS.txt"))) return d;
 		}
+		try
+		{
+			string remembered = File.ReadAllText(Path.Combine(target, "local_ai\\tone\\pack-source.txt")).Trim();
+			if (remembered.Length > 0 && File.Exists(Path.Combine(remembered, "SHA256SUMS.txt"))) return remembered;
+		}
+		catch { }
 		return null;
 	}
 
@@ -381,6 +390,13 @@ internal class Setup : Form
 	}
 
 	// 開啟 AI 語氣回信設定畫面（同意、名字與簽名、複製 AI 模型、建立語氣範例都在那裡做）。
+	// 記住 AI Model 的位置，之後設定畫面與秘書第一次啟動都會用它（不必再找一次）。
+	private void RememberPack(string pack)
+	{
+		if (pack == null) return;
+		try { File.WriteAllText(Path.Combine(target, "local_ai\\tone\\pack-source.txt"), pack, new System.Text.UTF8Encoding(false)); } catch { }
+	}
+
 	private void StartAiSetup(string pack)
 	{
 		string pwsh = Path.Combine(target, "runtime\\pwsh\\pwsh.exe");
@@ -430,6 +446,7 @@ internal class Setup : Form
 			string notes = await CheckFolder();
 			if (pack != null || PackInstalled()) notes += AiLink();
 			MessageBox.Show("Outlook AI 秘書已更新，帳戶與紀錄都保留。" + notes + "\n請從桌面或開始功能表的「Outlook AI 秘書」開啟。");
+			RememberPack(pack);
 			if (wantAi) StartAiSetup(pack);
 		}
 		catch (Exception ex)
@@ -549,7 +566,24 @@ internal class Setup : Form
 			{
 				ai.Checked = false;
 				ai.Enabled = false;
-				Desk.Text(this, "沒有找到「" + PackName + "」資料夾（約 4.7 GB，請放在安裝檔旁邊）。不裝也可以正常使用，回覆草稿用原本的範本；之後可從開始功能表的「AI語氣回信設定」再設定。", 200, 110, false);
+				Desk.Text(this, "安裝檔旁邊沒有「" + PackName + "」資料夾（約 4.7 GB）。如果它放在別的地方，按「選擇資料夾…」指給我。不裝也可以正常使用，回覆草稿用原本的範本；之後可從開始功能表的「AI語氣回信設定」再設定。", 200, 110, false);
+				Button pick = Desk.Btn(this, "選擇資料夾…", 24, 318, 160);
+				pick.Click += (s, e) =>
+				{
+					using (FolderBrowserDialog d = new FolderBrowserDialog())
+					{
+						d.Description = "選擇「" + PackName + "」資料夾（裡面有 SHA256SUMS.txt）";
+						if (d.ShowDialog(this) != DialogResult.OK) return;
+						if (!File.Exists(Path.Combine(d.SelectedPath, "SHA256SUMS.txt")))
+						{
+							MessageBox.Show("這個資料夾不是 AI Model（裡面沒有 SHA256SUMS.txt）。", "AI 語氣回信", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+							return;
+						}
+						pickedPack = d.SelectedPath;
+						ai.Checked = true;
+						Page(2);
+					}
+				};
 			}
 			else
 			{
@@ -625,6 +659,7 @@ internal class Setup : Form
 				psi.WorkingDirectory = target;
 				Process.Start(psi);
 			}
+			RememberPack(pack);
 			if (wantAi) StartAiSetup(pack);
 			Close();
 		}

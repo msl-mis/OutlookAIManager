@@ -117,7 +117,7 @@ internal class Remove
 	// AI 語氣回信：個人語氣範例、名字與簽名不留存；AI 模型（約 4.7 GB）一併移除。
 	private static void RemoveTone(string root)
 	{
-		foreach (string rel in new string[] { "local_ai\\tone\\user.json", "local_ai\\tone\\pool.bin", "local_ai\\tone\\pool.bin.tmp", "local_ai\\tone\\user.json.tmp", "local_ai\\tone\\asked.txt" })
+		foreach (string rel in new string[] { "local_ai\\tone\\user.json", "local_ai\\tone\\pool.bin", "local_ai\\tone\\pool.bin.tmp", "local_ai\\tone\\user.json.tmp", "local_ai\\tone\\asked.txt", "local_ai\\tone\\pack-source.txt" })
 		{
 			string p = Path.Combine(root, rel);
 			CheckPath(root, p);
