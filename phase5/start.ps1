@@ -145,6 +145,7 @@ try{
     Write-Host '6A 詢價文字解析已啟用，摘要僅存本機，不改寫草稿。'
     Write-Host '客戶回覆自動帶入副本，回覆與轉發核對原信附件。'
     Write-Host 'Outlook 新草稿存放在 AI秘書（依個人選項）。品保轉發預填人員待確認。只建立草稿，請本人核對並寄出。請從通知區域結束。'
+    if(!$Probe -and !$Once -and (Get-Command Invoke-ToneFirstRun -ErrorAction SilentlyContinue)){try{Invoke-ToneFirstRun $base}catch{}}
     $stop=$false
     do{
         if(Test-TrayStop){break}

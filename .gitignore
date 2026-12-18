@@ -35,3 +35,10 @@ phase7f/最新案件日報.txt
 *.pfx
 *.pem
 *.key
+
+# --- AI 語氣回信：個人設定與 AI 加購包（各電腦各自產生） ---
+local_ai/tone/user.json
+local_ai/bin/
+local_ai/models/
+AI加購包/
+local_ai/tone/asked.txt
