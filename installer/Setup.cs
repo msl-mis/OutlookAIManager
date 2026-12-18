@@ -185,24 +185,22 @@ internal class Setup : Form
 		}
 	}
 
+	// 不另跳視窗：沒確認到就把原因寫進最後一頁，秘書啟動監控時會再試。
 	private async Task<string> CheckFolder()
 	{
+		int code = await Task.Run(() => Folder());
+		if (code == 15) { await Task.Delay(1500); code = await Task.Run(() => Folder()); }
 		string why;
-		do
+		switch (code)
 		{
-			int code = await Task.Run(() => Folder());
-			switch (code)
-			{
-			case 0: return "\n已確認預設信箱有「AI秘書」郵件資料夾。";
-			case 15: why = "請先在通知區域結束 Outlook AI 秘書。"; break;
-			case 13: why = "發現多個 AI秘書 資料夾，請核對。"; break;
-			case 12: why = "目前預設信箱與已綁定帳戶不同或不適用。"; break;
-			case 11: why = "請開啟並登入 Classic Outlook。"; break;
-			default: why = "請確認信箱權限及公司的執行原則。"; break;
-			}
+		case 0: return "\n已確認預設信箱有「AI秘書」郵件資料夾。";
+		case 15: why = "秘書正在執行中。"; break;
+		case 13: why = "發現多個 AI秘書 資料夾，請核對。"; break;
+		case 12: why = "目前預設信箱與已綁定帳戶不同或不適用。"; break;
+		case 11: why = "請開啟並登入 Classic Outlook。"; break;
+		default: why = "請確認信箱權限及公司的執行原則。"; break;
 		}
-		while (MessageBox.Show("尚未確認 AI秘書 資料夾。" + why + "\n\n重試會重新連線。取消則留待下次啟動監控時再試。", "設定 Outlook 資料夾", MessageBoxButtons.RetryCancel, MessageBoxIcon.Asterisk) == DialogResult.Retry);
-		return "\n尚未確認 AI秘書，將於啟動監控時重試。";
+		return "\n尚未確認「AI秘書」資料夾（" + why + "），秘書啟動監控時會再試。";
 	}
 
 	private static void Safe(string f)
