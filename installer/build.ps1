@@ -2,8 +2,11 @@ param(
     # 1.2 安裝檔：取它內嵌的 team.zip 當底（內含 runtime、RUN_5.exe、ACadSharp.dll 等不進版控的檔案）
     [string]$BaseSetup='D:\Claude\OutlookAI-base\OutlookAI-Setup-1.2.exe',
     [string]$Out='D:\Claude\Outlook AI 秘書',
-    [string]$Version='1.3'
+    [string]$Version=(Get-Content (Join-Path $PSScriptRoot 'version.txt') -Raw).Trim(),
+    # 正式發行：把這次產生的 RUN_5.exe／start.ps1 雜湊記進 releases.txt，之後的版本才能從這版就地升級（記完請提交）。
+    [switch]$Release
 )
+# 每次修改都當升級版：先改 installer\version.txt（例如 1.3.1），提交後執行 build.ps1 -Release，提交 releases.txt，打標籤 v<版本> 推上 GitHub。
 # 產生安裝檔「Outlook AI 秘書 安裝.exe」（內含 Uninstall.exe）。使用者電腦只放最新版，不留舊版說明或開發用檔案。只用 Windows 內建的 C# 編譯器。
 # 程式檔取自這個 git 庫目前的版本（工作目錄需乾淨）。AI 模型不包進安裝檔，請另外放在安裝檔旁的「AI Model」。
 $ErrorActionPreference='Stop'
@@ -65,6 +68,10 @@ internal static class RunVer
     # 4. 版本核對用的雜湊
     $run5=& $sha (Join-Path $stage 'RUN_5.exe')
     $start=& $sha (Join-Path $stage 'phase5\start.ps1')
+    # 之前發行過的版本（releases.txt：每行「版本 RUN_5雜湊 start雜湊」）都可以就地升級
+    $relFile=Join-Path $PSScriptRoot 'releases.txt'
+    $released=foreach($l in Get-Content $relFile -Encoding utf8|Where-Object{$_ -match '^\S+\s+[0-9A-F]{64}\s+[0-9A-F]{64}'}){$v=$l -split '\s+';"`t`tnew string[] { `"$($v[1])`", `"$($v[2])`" },`n"}
+    $released=-join $released
     $changes='新增　AI 語氣回信（選用）：用本人寄出的信學語氣，改寫一般回覆草稿。\n保留　1.2 的案件追蹤、追問與回覆草稿、提醒及早報。\n保留　人工寄出、附件核對及原有設定。'
     @"
 // 由 installer\build.ps1 產生，請勿手改。
@@ -79,13 +86,13 @@ internal static class Ver
 		new string[] { "1B8E53114534D720F233330807F3475CD9FD3133CECA821A31BAFA691CB38178", "0D920BB3BCB59630CDFE5674543B2265D35F5D6914AE0541C4DAECFA46FB7B23" },
 		new string[] { "8D5BACC4B4E9C908993D409C6B5CF1590AAC4BBC24AA104377AE54E0B84FD04B", "4B8FE14B1AB21BD4E97B89F936F629014B32E8784520CBF9E6D13AE61AE7B792" },
 		new string[] { "$oldRun5", "$start" },
-		new string[] { "$run5", "$start" }
+$released		new string[] { "$run5", "$start" }
 	};
 }
 "@|Set-Content (Join-Path $work 'Ver.cs') -Encoding utf8
 
     # 5. 解除安裝用的程式清單（雜湊相符才刪），含另行內嵌的 FolderInit.ps1 與使用說明
-    $guide=Join-Path $repo "使用說明-$Version.txt"
+    $guide=Join-Path $repo "使用說明-$(($Version.Split('.'))[0..1] -join '.').txt"
     $extra=@{'FolderInit.ps1'=(Join-Path $repo 'FolderInit.ps1');'使用說明.txt'=$guide}
     $lines=foreach($file in Get-ChildItem $stage -Recurse -File){
         "$((& $sha $file.FullName).ToLowerInvariant()) $([IO.Path]::GetRelativePath($stage,$file.FullName).Replace('\','/'))"
@@ -110,4 +117,8 @@ internal static class Ver
     if($LASTEXITCODE){throw '安裝檔編譯失敗'}
     "完成：$exe（$([math]::Round((Get-Item $exe).Length/1MB)) MB）"
     "start.ps1 $start"
+    if($Release){
+        Add-Content -LiteralPath $relFile -Value "$Version $run5 $start" -Encoding utf8
+        "已記錄發行版 $Version 的雜湊到 installer\releases.txt，請提交。"
+    }
 }finally{Pop-Location}
