@@ -131,5 +131,9 @@ $released		new string[] { "$run5", "$start" }
     if($Release){
         Add-Content -LiteralPath $relFile -Value "$Version $run5 $start" -Encoding utf8
         "已記錄發行版 $Version 的雜湊到 installer\releases.txt，請提交。"
+    }else{
+        # 測試版也記下來：裝了測試版的電腦，之後的測試版或正式版才能就地更新
+        Add-Content -LiteralPath $relFile -Value "$Version-test-$(git rev-parse --short HEAD) $run5 $start" -Encoding utf8
+        "已記錄測試版雜湊到 installer\releases.txt，請提交。"
     }
 }finally{Pop-Location}
