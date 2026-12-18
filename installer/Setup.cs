@@ -389,7 +389,6 @@ internal class Setup : Form
 		return Math.Round(new Microsoft.VisualBasic.Devices.ComputerInfo().TotalPhysicalMemory / 1073741824.0, 1);
 	}
 
-	// 開啟 AI 語氣回信設定畫面（同意、名字與簽名、複製 AI 模型、建立語氣範例都在那裡做）。
 	// 記住 AI Model 的位置，之後設定畫面與秘書第一次啟動都會用它（不必再找一次）。
 	private void RememberPack(string pack)
 	{
@@ -397,16 +396,167 @@ internal class Setup : Form
 		try { File.WriteAllText(Path.Combine(target, "local_ai\\tone\\pack-source.txt"), pack, new System.Text.UTF8Encoding(false)); } catch { }
 	}
 
-	private void StartAiSetup(string pack)
+	// ---------- 安裝流程裡的「AI 語氣回信設定」一步 ----------
+	// 畫面在這裡；讀 Outlook、複製模型、建立語氣範例交給 local_ai\enable.ps1（沒有視窗，逐行回報進度）。
+
+	private string RunTone(string args, Action<string, int, int> onProgress)
 	{
-		string pwsh = Path.Combine(target, "runtime\\pwsh\\pwsh.exe");
-		string script = Path.Combine(target, "local_ai\\setup.ps1");
-		string args = "--headless \"" + pwsh + "\" -NoProfile -STA -ExecutionPolicy Bypass -File \"" + script + "\"";
-		if (pack != null) args += " -PackSource \"" + pack + "\"";
-		ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "conhost.exe"), args);
+		ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(target, "runtime\\pwsh\\pwsh.exe"), "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + Path.Combine(target, "local_ai\\enable.ps1") + "\" " + args);
 		psi.WorkingDirectory = Path.Combine(target, "local_ai");
 		psi.UseShellExecute = false;
-		Process.Start(psi);
+		psi.CreateNoWindow = true;
+		psi.RedirectStandardOutput = true;
+		psi.StandardOutputEncoding = new System.Text.UTF8Encoding(false);
+		psi.EnvironmentVariables["POWERSHELL_TELEMETRY_OPTOUT"] = "1";
+		psi.EnvironmentVariables["POWERSHELL_UPDATECHECK"] = "Off";
+		string last = "FAIL|0|0|設定程式沒有回應。";
+		using (Process p = Process.Start(psi))
+		{
+			string line;
+			while ((line = p.StandardOutput.ReadLine()) != null)
+			{
+				string[] f = line.Split(new char[] { '|' }, 4);
+				if (f.Length < 4) continue;
+				if (f[0] == "PROG")
+				{
+					int v, m;
+					int.TryParse(f[1], out v);
+					int.TryParse(f[2], out m);
+					if (onProgress != null) onProgress(f[3], v, m);
+				}
+				else last = line;
+			}
+			p.WaitForExit();
+		}
+		return last;
+	}
+
+	private void Finish(string message, bool start)
+	{
+		busy = false;
+		MessageBox.Show(message);
+		if (start)
+		{
+			try
+			{
+				ProcessStartInfo psi = new ProcessStartInfo(AppPath());
+				psi.WorkingDirectory = target;
+				Process.Start(psi);
+			}
+			catch { }
+		}
+		Close();
+	}
+
+	private void Asked()
+	{
+		try { File.WriteAllText(Path.Combine(target, "local_ai\\tone\\asked.txt"), DateTime.Now.ToString("s")); } catch { }
+	}
+
+	private async void AiPage(string pack, string done, bool start)
+	{
+		busy = true;
+		Controls.Clear();
+		Desk.Text(this, "AI 語氣回信設定", 20, 45, true);
+		Label wait = Desk.Text(this, "程式已經裝好了。正在讀取 Outlook，準備 AI 語氣回信設定，請稍候…", 74, 60, false);
+		string res = await Task.Run(() => RunTone("-Probe", null));
+		Controls.Remove(wait);
+		string[] f = res.Split(new char[] { '|' }, 4);
+		Button skip = Desk.Btn(this, "之後再設定", 24, 473, 140);
+		skip.Click += (s, e) => { Asked(); Finish(done + "\n\nAI 語氣回信還沒設定，之後可從開始功能表的「AI語氣回信設定」設定。", start); };
+		if (f[0] != "PROBE")
+		{
+			Desk.Text(this, "沒辦法讀取 Outlook：" + (f.Length > 3 ? f[3] : res) + "\n\n請確認 Classic Outlook 已開啟並登入，再按「重試」。", 74, 120, false).ForeColor = System.Drawing.Color.DarkRed;
+			Button retry = Desk.Btn(this, "重試", 315, 473, 153);
+			retry.Click += (s, e) => AiPage(pack, done, start);
+			busy = false;
+			return;
+		}
+		Dictionary<string, object> info = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(f[3]);
+		double ram = Convert.ToDouble(info["ram"]);
+		bool low = ram < 15.5;
+		Desk.Text(this, "AI 會用你自己寄出的信學你的語氣，把一般回覆草稿改寫得像你寫的。全部在這台電腦上執行，不連網、不上傳；語氣範例用你的 Windows 帳戶加密。", 70, 66, false);
+		Desk.Text(this, "這台電腦：記憶體 " + ram + " GB，磁碟剩餘 " + info["free"] + " GB。", 138, 24, false);
+		int y = 166;
+		CheckBox ack = null;
+		if (low)
+		{
+			Desk.Text(this, "記憶體低於 16 GB，仍可自行選擇啟用：每封回信可能要 30 秒以上，AI 寫信時 Outlook 和 Excel 偶爾會變慢；可用記憶體不到 " + info["minFree"] + " GB 時會自動改用範本。", y, 64, false).ForeColor = System.Drawing.Color.DarkRed;
+			ack = Desk.Choice(this, "我了解，仍要啟用", y + 64, false);
+			y += 98;
+		}
+		CheckBox consent = Desk.Choice(this, "同意讀取我的寄件備份（最近 " + info["months"] + " 個月、最多 " + string.Format("{0:N0}", info["scanMax"]) + " 封）來學語氣", y, false);
+		Desk.Text(this, "你的名字", y + 36, 22, false);
+		TextBox name = new TextBox();
+		name.Left = 24; name.Top = y + 58; name.Width = 454;
+		name.Text = Convert.ToString(info["name"]);
+		Controls.Add(name);
+		Desk.Text(this, "簽名檔從哪一行開始（可多個，用逗號分隔）", y + 92, 22, false);
+		TextBox sig = new TextBox();
+		sig.Left = 24; sig.Top = y + 114; sig.Width = 454;
+		List<string> marks = new List<string>();
+		object[] arr = info["markers"] as object[];
+		if (arr != null) foreach (object o in arr) marks.Add(Convert.ToString(o));
+		else if (info["markers"] is System.Collections.ArrayList) foreach (object o in (System.Collections.ArrayList)info["markers"]) marks.Add(Convert.ToString(o));
+		sig.Text = string.Join(", ", marks.ToArray());
+		Controls.Add(sig);
+		Label status = Desk.Text(this, "", y + 146, 44, false);
+		status.ForeColor = System.Drawing.Color.DarkBlue;
+		ProgressBar bar = new ProgressBar();
+		bar.Left = 24; bar.Top = y + 192; bar.Width = 454; bar.Height = 14;
+		Controls.Add(bar);
+		Button go = Desk.Btn(this, "啟用並建立語氣範例", 288, 473, 190);
+		busy = false;
+		go.Click += async (s, e) =>
+		{
+			if (low && !ack.Checked) { status.Text = "記憶體低於 16 GB：請先勾選「我了解，仍要啟用」。"; return; }
+			if (!consent.Checked) { status.Text = "請先勾選同意讀取寄件備份。"; return; }
+			if (name.Text.Trim().Length == 0) { status.Text = "請填你的名字。"; return; }
+			busy = true;
+			foreach (Control c in Controls) if (c != status && c != bar) c.Enabled = false;
+			status.ForeColor = System.Drawing.Color.DarkBlue;
+			status.Text = "準備中…";
+			Dictionary<string, object> job = new Dictionary<string, object>();
+			job["name"] = name.Text.Trim();
+			job["markers"] = sig.Text.Split(new char[] { ',', '，' }, StringSplitOptions.RemoveEmptyEntries);
+			job["pack"] = pack;
+			job["lowRamAck"] = low;
+			string jobPath = Path.Combine(target, "work\\ai-setup-job.json");
+			File.WriteAllText(jobPath, new JavaScriptSerializer().Serialize(job), new System.Text.UTF8Encoding(false));
+			string result;
+			try
+			{
+				result = await Task.Run(() => RunTone("-Job \"" + jobPath + "\"", (text, v, m) => BeginInvoke((Action)(() =>
+				{
+					status.Text = text;
+					if (m > 0) { bar.Maximum = m; bar.Value = Math.Min(v, m); }
+				}))));
+			}
+			finally
+			{
+				try { File.Delete(jobPath); } catch { }
+			}
+			string[] g = result.Split(new char[] { '|' }, 4);
+			string text4 = g.Length > 3 ? g[3] : result;
+			if (g[0] == "DONE")
+			{
+				status.ForeColor = System.Drawing.Color.DarkGreen;
+				status.Text = text4;
+				bar.Value = bar.Maximum;
+				Controls.Remove(go);
+				Controls.Remove(skip);
+				Button fin = Desk.Btn(this, "完成", 315, 473, 153);
+				fin.Click += (s2, e2) => Finish(done + "\n\nAI 語氣回信已啟用，回覆草稿會用你的語氣寫。", start);
+				busy = false;
+			}
+			else
+			{
+				status.ForeColor = System.Drawing.Color.DarkRed;
+				status.Text = "沒有啟用：" + text4;
+				foreach (Control c in Controls) c.Enabled = true;
+				busy = false;
+			}
+		};
 	}
 
 	private string AiLink()
@@ -438,16 +588,21 @@ internal class Setup : Form
 			bool wantAi = false;
 			if (!hasAi && (pack != null || PackInstalled()))
 			{
-				wantAi = MessageBox.Show("要設定 AI 語氣回信嗎？\n\nAI 會用你自己寄出的信學你的語氣，把一般回覆草稿改寫得像你寫的。全部在本機執行，不上傳。\n選是，更新完成後會開啟設定畫面，由你勾選同意後才會讀取寄件備份。", "Outlook AI 秘書 · AI 語氣回信（選用）", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) == DialogResult.Yes;
+				wantAi = MessageBox.Show("要設定 AI 語氣回信嗎？\n\nAI 會用你自己寄出的信學你的語氣，把一般回覆草稿改寫得像你寫的。全部在本機執行，不上傳。\n選是，更新完成後的下一步就是設定，由你勾選同意後才會讀取寄件備份。", "Outlook AI 秘書 · AI 語氣回信（選用）", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) == DialogResult.Yes;
 			}
 			await Task.Run(() => Upgrade(target, enabled));
 			Register();
 			RenameLinks();
 			string notes = await CheckFolder();
 			if (pack != null || PackInstalled()) notes += AiLink();
-			MessageBox.Show("Outlook AI 秘書已更新，帳戶與紀錄都保留。" + notes + "\n請從桌面或開始功能表的「Outlook AI 秘書」開啟。");
 			RememberPack(pack);
-			if (wantAi) StartAiSetup(pack);
+			string done = "Outlook AI 秘書已更新，帳戶與紀錄都保留。" + notes + "\n請從桌面或開始功能表的「Outlook AI 秘書」開啟。";
+			if (wantAi)
+			{
+				AiPage(pack, done, false);
+				return;
+			}
+			MessageBox.Show(done);
 		}
 		catch (Exception ex)
 		{
@@ -588,7 +743,7 @@ internal class Setup : Form
 			else
 			{
 				ai.Enabled = true;
-				Desk.Text(this, "已找到 AI 模型：\n" + pack + "\n安裝完成後會開啟設定畫面，由你勾選同意、核對名字與簽名後，才會讀取寄件備份（最近 6 個月、最多 2,000 封）。", 200, 110, false);
+				Desk.Text(this, "已找到 AI 模型：\n" + pack + "\n安裝好程式後，下一步就在這個視窗設定：由你勾選同意、核對名字與簽名後，才會讀取寄件備份（最近 6 個月、最多 2,000 封）。", 200, 110, false);
 				if (ram < 15.5)
 				{
 					Label w = Desk.Text(this, "這台電腦記憶體 " + ram + " GB，低於建議的 16 GB。仍可自行選擇啟用，但每封回信可能要 30 秒以上，AI 寫信時 Outlook 和 Excel 偶爾會變慢；記憶體不夠時會自動改用範本草稿。", 318, 90, false);
@@ -651,17 +806,14 @@ internal class Setup : Form
 				catch { notes += "\n登入時啟動未設定。"; }
 			}
 			if (pack != null) notes += AiLink();
-			busy = false;
-			MessageBox.Show("Outlook AI 秘書安裝完成。請從桌面或開始功能表的「Outlook AI 秘書」開啟，關閉視窗後仍會在通知區域執行。\n" + target + notes + (wantAi ? "\n\n接著會開啟 AI 語氣回信設定畫面。" : ""));
-			if (launch.Checked)
-			{
-				ProcessStartInfo psi = new ProcessStartInfo(AppPath());
-				psi.WorkingDirectory = target;
-				Process.Start(psi);
-			}
 			RememberPack(pack);
-			if (wantAi) StartAiSetup(pack);
-			Close();
+			string done = "Outlook AI 秘書安裝完成。請從桌面或開始功能表的「Outlook AI 秘書」開啟，關閉視窗後仍會在通知區域執行。\n" + target + notes;
+			if (wantAi)
+			{
+				AiPage(pack, done, launch.Checked);
+				return;
+			}
+			Finish(done, launch.Checked);
 		}
 		catch (Exception ex)
 		{
@@ -686,7 +838,7 @@ internal class Setup : Form
 		aut = Desk.Choice(this, "登入 Windows 後自動啟動並縮至通知區域", 306, false);
 		desktop = Desk.Choice(this, "建立桌面捷徑", 338, true);
 		launch = Desk.Choice(this, "完成後立即啟動監控", 370, true);
-		ai = Desk.Choice(this, "安裝完成後開啟 AI 語氣回信設定", 166, true);
+		ai = Desk.Choice(this, "安裝時一併設定 AI 語氣回信", 166, true);
 		FormClosing += (s, a) => { if (busy) a.Cancel = true; };
 		Page(0);
 	}
