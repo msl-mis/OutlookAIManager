@@ -841,12 +841,13 @@ internal class Setup : Form
 				return;
 			}
 		}
+		// 先記下是否要設定 AI，再把畫面鎖住（鎖住後勾選框會變成停用）。
+		string pack = FindPack();
+		bool wantAi = ai.Checked && ai.Enabled && pack != null;
 		busy = true;
 		foreach (Control c in Controls) c.Enabled = false;
 		next.Text = "安裝中…";
 		string cfg = "{\"teamMode\":true,\"store\":\"\",\"routes\":{},\"labels\":" + B(labels.Checked) + ",\"caseTracking\":" + B(tracking.Checked) + ",\"learning\":" + B(learning.Checked) + ",\"history\":" + B(history.Checked) + ",\"allFolders\":" + B(all.Checked) + "}";
-		string pack = FindPack();
-		bool wantAi = ai.Checked && ai.Enabled && pack != null;
 		try
 		{
 			if (restore) await Task.Run(() => Restore(target, cfg));
