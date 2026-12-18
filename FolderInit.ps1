@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference='Stop'
-$base=$PSScriptRoot
-. (Join-Path $base 'phase5\input.ps1')
-. (Join-Path $base 'phase5\scope.ps1')
+$base=Join-Path $PSScriptRoot 'app'  # 程式在 app 資料夾
+. (Join-Path $base 'core\input.ps1')
+. (Join-Path $base 'core\scope.ps1')
 $guard=$null
 # Only store identifiers. No scan, item access, draft creation or history startup.
 function Save-Progress {
@@ -16,10 +16,10 @@ function Initialize-Destination($ctx){
     if(!$inbox.StoreID -or $inbox.StoreID -ne $drafts.StoreID -or $inbox.StoreID -ne $sent.StoreID){return 12}
     $store=Get-Key $inbox.StoreID
     if(!@($ctx.Accounts|Where-Object {$_.SmtpAddress -match '@' -and $_.DeliveryStore.StoreID -eq $inbox.StoreID}).Count){return 12}
-    $path=Join-Path $base 'phase5\settings.json'
+    $path=Join-Path $base 'core\settings.json'
     $settings=Get-Content -LiteralPath $path -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable -DateKind String
     if(!$settings.teamMode -or ($settings.store -and $settings.store -ne $store)){return 12}
-    $db=Join-Path $base 'phase5\progress.json'
+    $db=Join-Path $base 'core\progress.json'
     if(Test-Path -LiteralPath $db){
         $state=Get-Content -LiteralPath $db -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable -DateKind String
         if($state.store -ne $store -or !$settings.store){return 12}
@@ -38,7 +38,7 @@ function Initialize-Destination($ctx){
         if(!$verified.EntryID -or $verified.EntryID -ne $state.aiDraftFolder -or $verified.StoreID -ne $inbox.StoreID -or $verified.Name -cne 'AI秘書' -or $verified.DefaultItemType -ne 0){return 14}
         if($settings.caseTracking -and $settings.learning){
             $aiDrafts=$folder
-            . (Join-Path $base 'phase7f\morning.ps1')
+            . (Join-Path $base 'briefing\morning.ps1')
             $brief=Resolve-BriefFolder
             if(!$brief.EntryID){return 14}
             Save-Progress
@@ -48,7 +48,7 @@ function Initialize-Destination($ctx){
 }
 try{
     try{
-        $guard=[IO.File]::Open((Join-Path $base 'phase3\session.lock'),'OpenOrCreate','ReadWrite','ReadWrite')
+        $guard=[IO.File]::Open((Join-Path $base 'habits\session.lock'),'OpenOrCreate','ReadWrite','ReadWrite')
         $guard.Lock(0,1)
     }catch{exit 15}
     $sid=(Get-Process -Id $PID).SessionId

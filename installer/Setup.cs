@@ -39,7 +39,7 @@ internal class Setup : Form
 			using (RegistryKey k = Registry.CurrentUser.OpenSubKey(reg))
 			{
 				string p = k == null ? null : k.GetValue("InstallLocation") as string;
-				if (!string.IsNullOrEmpty(p) && File.Exists(Path.Combine(p, "RUN_5.exe"))) return p;
+				if (!string.IsNullOrEmpty(p) && ExeIn(p) != null) return p;
 			}
 			// 上次解除安裝時選了保留資料：裝回同一個位置，直接沿用。
 			using (RegistryKey k = Registry.CurrentUser.OpenSubKey(KeptReg))
@@ -146,13 +146,13 @@ internal class Setup : Form
 
 	public static void AddTools(string dir)
 	{
-		if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0 || Sha(Path.Combine(dir, "RUN_5.exe")) != Ver.Run5Sha || Sha(Path.Combine(dir, "phase5\\start.ps1")) != Ver.StartSha)
+		if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0 || Sha(Path.Combine(dir, ExeName)) != Ver.Run5Sha || Sha(Path.Combine(dir, "app\\core\\start.ps1")) != Ver.StartSha)
 		{
 			throw new Exception("無法核實程式檔，未覆蓋設定。");
 		}
 		Extra(dir, "Uninstall.exe", "remove");
 		Extra(dir, "FolderInit.ps1", "folder");
-		Extra(dir, "使用說明.txt", "guide");
+		Extra(dir, "使用說明.html", "guide");
 	}
 
 	private void Register()
@@ -290,11 +290,11 @@ internal class Setup : Form
 	public static void Upgrade(string root, bool optin)
 	{
 		Safe(root);
-		foreach (Process p in Process.GetProcessesByName("RUN_5"))
+		foreach (Process p in Running())
 		{
 			try
 			{
-				if (string.Equals(p.MainModule.FileName, Path.Combine(root, "RUN_5.exe"), StringComparison.OrdinalIgnoreCase))
+				if (string.Equals(p.MainModule.FileName, ExeIn(root), StringComparison.OrdinalIgnoreCase))
 				{
 					throw new IOException("請先在通知區域結束 Outlook AI 秘書。");
 				}
@@ -302,11 +302,11 @@ internal class Setup : Form
 			catch (Win32Exception) { }
 			catch (InvalidOperationException) { }
 		}
-		Safe(Path.Combine(root, "phase5"));
-		Safe(Path.Combine(root, "phase3"));
-		string settingsPath = Path.Combine(root, "phase5\\settings.json");
+		Safe(Data(root, "app\\core"));
+		Safe(Data(root, "app\\habits"));
+		string settingsPath = Data(root, "app\\core\\settings.json");
 		Safe(settingsPath);
-		if (!Known(Sha(Path.Combine(root, "RUN_5.exe")), Sha(Path.Combine(root, "phase5\\start.ps1"))))
+		if (!Known(Sha(ExeIn(root) ?? Path.Combine(root, ExeName)), Sha(Data(root, "app\\core\\start.ps1"))))
 		{
 			throw new IOException("無法確認原程式版本，原檔案未變更。");
 		}
@@ -321,12 +321,13 @@ internal class Setup : Form
 		string id = Guid.NewGuid().ToString("N");
 		string fresh = root + ".new-" + id.Substring(0, 8);
 		string backup = root + "-升級備份-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + id.Substring(0, 6);
-		string lockPath = Path.Combine(root, "phase3\\session.lock");
+		string lockPath = Data(root, "app\\habits\\session.lock");
 		List<string[]> moved = new List<string[]>();
 		using (File.Exists(lockPath) ? File.Open(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None) : null)
 		{
 			Unpack(fresh, json.Serialize(settings));
 			Keep(root, root, fresh);
+			Migrate(fresh);
 			foreach (string m in Moved)
 			{
 				string from = Path.Combine(root, m), to = Path.Combine(fresh, m);
@@ -379,7 +380,7 @@ internal class Setup : Form
 
 	private bool Restoring()
 	{
-		return File.Exists(Path.Combine(target, KeptMark)) && !File.Exists(Path.Combine(target, "RUN_5.exe"));
+		return File.Exists(Path.Combine(target, KeptMark)) && ExeIn(target) == null;
 	}
 
 	// 沿用上次解除安裝時保留的設定和學習資料：裝好新程式，再把保留的資料帶進來。
@@ -391,6 +392,7 @@ internal class Setup : Form
 		string old = root + ".old-" + id.Substring(0, 8);
 		Unpack(fresh, settings);
 		Keep(root, root, fresh);
+		Migrate(fresh);
 		foreach (string m in Moved)
 		{
 			string from = Path.Combine(root, m), to = Path.Combine(fresh, m);
@@ -700,7 +702,7 @@ internal class Setup : Form
 	{
 		try
 		{
-			string v = FileVersionInfo.GetVersionInfo(AppPath()).ProductVersion;
+			string v = FileVersionInfo.GetVersionInfo(ExeIn(target)).ProductVersion;
 			return string.IsNullOrEmpty(v) || v.StartsWith("1.0") ? null : v;
 		}
 		catch { return null; }
@@ -759,7 +761,7 @@ internal class Setup : Form
 		bool tracking0 = false;
 		try
 		{
-			Dictionary<string, object> st = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(target, "phase5\\settings.json")));
+			Dictionary<string, object> st = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(Data(target, "app\\core\\settings.json")));
 			tracking0 = st.ContainsKey("caseTracking") && object.Equals(st["caseTracking"], true);
 		}
 		catch { }
@@ -783,7 +785,7 @@ internal class Setup : Form
 			e.ForeColor = System.Drawing.Color.DarkRed;
 		}
 		back = Desk.Btn(this, "不更新，開啟秘書", 24, 473, 190);
-		back.Click += (s, e) => { try { Process.Start(AppPath()); } catch { } Close(); };
+		back.Click += (s, e) => { try { Process.Start(ExeIn(target)); } catch { } Close(); };
 		next = Desk.Btn(this, error == null ? "更新" : "重試", 315, 473, 153);
 		next.Click += (s, e) => Repair(track.Checked, setAi != null && setAi.Checked && setAi.Enabled, pack);
 	}
@@ -854,28 +856,31 @@ internal class Setup : Form
 			}
 		}
 		Directory.CreateDirectory(Path.Combine(tmp, "work"));
-		Directory.CreateDirectory(Path.Combine(tmp, "phase6d\\queue"));
-		File.WriteAllText(Path.Combine(tmp, "phase5\\settings.json"), settings);
+		Directory.CreateDirectory(Path.Combine(tmp, "app\\jobs\\queue"));
+		File.WriteAllText(Path.Combine(tmp, "app\\core\\settings.json"), settings);
 		AddTools(tmp);
 		Directory.Move(tmp, path);
 	}
 
-	// 捷徑改名為「Outlook AI 秘書」：舊名「Outlook AI 秘書 RUN_5」且指向本程式的捷徑換成新名（桌面原本沒有就不新建）。
+	// 升級後捷徑指到新的主程式：舊名「Outlook AI 秘書 RUN_5」或指向舊 RUN_5.exe 的捷徑換掉（桌面原本沒有就不新建）。
 	private void RenameLinks()
 	{
+		string oldExe = Path.Combine(target, OldExeName);
 		foreach (Environment.SpecialFolder sf in new Environment.SpecialFolder[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory })
 		{
 			try
 			{
 				string dir = Environment.GetFolderPath(sf);
-				string old = Path.Combine(dir, "Outlook AI 秘書 RUN_5.lnk");
-				bool had = File.Exists(Path.Combine(dir, "Outlook AI 秘書.lnk"));
-				if (File.Exists(old))
+				bool had = false;
+				foreach (string n in new string[] { "Outlook AI 秘書 RUN_5.lnk", "Outlook AI 秘書.lnk" })
 				{
+					string l = Path.Combine(dir, n);
+					if (!File.Exists(l)) continue;
 					dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
-					if (string.Equals((string)shell.CreateShortcut(old).TargetPath, AppPath(), StringComparison.OrdinalIgnoreCase))
+					string to = (string)shell.CreateShortcut(l).TargetPath;
+					if (string.Equals(to, oldExe, StringComparison.OrdinalIgnoreCase) || string.Equals(to, AppPath(), StringComparison.OrdinalIgnoreCase))
 					{
-						File.Delete(old);
+						File.Delete(l);
 						had = true;
 					}
 				}
@@ -883,11 +888,117 @@ internal class Setup : Form
 			}
 			catch { }
 		}
+		// 登入時自動啟動：原本指向舊 RUN_5.exe 的設定改指新主程式
+		try
+		{
+			using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Desk.Key))
+			{
+				string v = k.GetValue(Desk.Name) as string;
+				if (string.Equals(v, Desk.Command(oldExe), StringComparison.OrdinalIgnoreCase)) k.SetValue(Desk.Name, Desk.Command(AppPath()));
+			}
+		}
+		catch { }
+		GuideLink();
+	}
+
+	// 開始功能表的「Outlook AI 秘書 使用說明」
+	private string GuideLink()
+	{
+		try
+		{
+			Desk.Link(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Path.Combine(target, "使用說明.html"), "Outlook AI 秘書 使用說明.lnk", Path.Combine(target, "assets\\icons\\secretary.ico"));
+			return "";
+		}
+		catch { return "\n使用說明捷徑未建立。"; }
+	}
+
+	// ---------- 1.4 起的資料夾結構：主程式改名、程式放在 app\<功能> ----------
+	public const string ExeName = "OutlookAISecretary.exe";
+	public const string OldExeName = "RUN_5.exe";
+	// 新位置 ← 1.3.3 以前的位置
+	public static readonly string[][] Layout = {
+		new string[] { "app\\engine", "phase2b" }, new string[] { "app\\habits", "phase3" }, new string[] { "app\\decide", "phase4" },
+		new string[] { "app\\core", "phase5" }, new string[] { "app\\rfq", "phase6a" }, new string[] { "app\\attachments", "phase6b" },
+		new string[] { "app\\ocr", "phase6c" }, new string[] { "app\\jobs", "phase6d" }, new string[] { "app\\drafts", "phase6e" },
+		new string[] { "app\\archive", "phase6f" }, new string[] { "app\\drawings", "phase6g" }, new string[] { "app\\review", "phase6h" },
+		new string[] { "app\\digest", "phase6i" }, new string[] { "app\\cases", "phase7a" }, new string[] { "app\\analysis", "phase7b" },
+		new string[] { "app\\coverage", "phase7c" }, new string[] { "app\\planner", "phase7d" }, new string[] { "app\\reminders", "phase7e" },
+		new string[] { "app\\briefing", "phase7f" }
+	};
+
+	// 安裝資料夾裡的主程式（新名或舊名）；都沒有就是 null。
+	public static string ExeIn(string root)
+	{
+		foreach (string n in new string[] { ExeName, OldExeName })
+		{
+			string p = Path.Combine(root, n);
+			if (File.Exists(p)) return p;
+		}
+		return null;
+	}
+
+	private static Process[] Running()
+	{
+		List<Process> list = new List<Process>(Process.GetProcessesByName("OutlookAISecretary"));
+		list.AddRange(Process.GetProcessesByName("RUN_5"));
+		return list.ToArray();
+	}
+
+	// 新位置的檔案；舊版安裝（還沒搬）就回傳舊位置。
+	public static string Data(string root, string rel)
+	{
+		string p = Path.Combine(root, rel);
+		if (File.Exists(p) || Directory.Exists(p)) return p;
+		foreach (string[] m in Layout)
+		{
+			if (rel.Equals(m[0], StringComparison.OrdinalIgnoreCase) || rel.StartsWith(m[0] + "\\", StringComparison.OrdinalIgnoreCase))
+			{
+				string old = Path.Combine(root, m[1] + rel.Substring(m[0].Length));
+				if (File.Exists(old) || Directory.Exists(old)) return old;
+			}
+		}
+		return p;
+	}
+
+	// 舊版資料搬到新位置：phase 資料夾裡的個人資料移到 app\<功能>，舊的程式檔與舊主程式不留。
+	public static void Migrate(string root)
+	{
+		foreach (string[] m in Layout)
+		{
+			string from = Path.Combine(root, m[1]);
+			if (!Directory.Exists(from)) continue;
+			Safe(from);
+			MoveInto(from, Path.Combine(root, m[0]));
+			DeleteTree(from);
+		}
+		foreach (string n in new string[] { OldExeName, "run_5.cmd", "matching_2d.py", "rules_2d.json", "使用說明.txt", "使用說明-AI語氣回信.txt" })
+		{
+			string f = Path.Combine(root, n);
+			if (File.Exists(f)) File.Delete(f);
+		}
+	}
+
+	private static void MoveInto(string from, string to)
+	{
+		Directory.CreateDirectory(to);
+		foreach (string f in Directory.GetFiles(from))
+		{
+			Safe(f);
+			string name = Path.GetFileName(f), dest = Path.Combine(to, name);
+			if (name.EndsWith(".py") || name.EndsWith(".ps1") || name.EndsWith(".pyc")) continue;
+			if (!File.Exists(dest) || name == "local.json" || name == "calendar.json") File.Copy(f, dest, true);
+		}
+		foreach (string d in Directory.GetDirectories(from))
+		{
+			Safe(d);
+			if (Path.GetFileName(d) == "__pycache__") continue;
+			MoveInto(d, Path.Combine(to, Path.GetFileName(d)));
+		}
 	}
 
 	private string AppPath()
 	{
-		return Path.Combine(target, "RUN_5.exe");
+		return Path.Combine(target, ExeName);
 	}
 
 	private void Page(int n)
@@ -1023,6 +1134,7 @@ internal class Setup : Form
 				catch { notes += "\n登入時啟動未設定。"; }
 			}
 			if (pack != null) notes += AiLink();
+			notes += GuideLink();
 			RememberPack(pack);
 			string done = "Outlook AI 秘書安裝完成。請從桌面或開始功能表的「Outlook AI 秘書」開啟，關閉視窗後仍會在通知區域執行。\n" + target + notes;
 			if (wantAi)
@@ -1066,7 +1178,7 @@ internal class Setup : Form
 		Application.EnableVisualStyles();
 		Application.SetCompatibleTextRenderingDefault(false);
 		Setup f = new Setup();
-		if (File.Exists(f.AppPath()))
+		if (ExeIn(f.target) != null)
 		{
 			f.UpdatePage(null);
 			Application.Run(f);

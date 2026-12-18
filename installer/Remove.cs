@@ -118,20 +118,23 @@ internal class Remove
 
 	private static void RemoveLinks()
 	{
-		string exe = Path.Combine(Root, "RUN_5.exe");
+		string exe = Path.Combine(Root, "OutlookAISecretary.exe");
+		string oldExe = Path.Combine(Root, "RUN_5.exe");
 		using (RegistryKey k = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run", true))
 		{
-			if (k != null && Same(k.GetValue("OutlookAIManager.Run5") as string, "\"" + exe + "\" /login"))
+			if (k != null && (Same(k.GetValue("OutlookAIManager.Run5") as string, "\"" + exe + "\" /login") || Same(k.GetValue("OutlookAIManager.Run5") as string, "\"" + oldExe + "\" /login")))
 			{
 				k.DeleteValue("OutlookAIManager.Run5", false);
 			}
 		}
 		foreach (Environment.SpecialFolder folder in new Environment.SpecialFolder[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.Programs })
 		{
-			RemoveLink(Path.Combine(Environment.GetFolderPath(folder), "Outlook AI 秘書 RUN_5.lnk"), exe);
+			RemoveLink(Path.Combine(Environment.GetFolderPath(folder), "Outlook AI 秘書 RUN_5.lnk"), oldExe);
+			RemoveLink(Path.Combine(Environment.GetFolderPath(folder), "Outlook AI 秘書.lnk"), oldExe);
 			RemoveLink(Path.Combine(Environment.GetFolderPath(folder), "Outlook AI 秘書.lnk"), exe);
 		}
 		RemoveLink(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "AI語氣回信設定.lnk"), Path.Combine(Root, "local_ai\\AI語氣回信設定.cmd"));
+		RemoveLink(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Outlook AI 秘書 使用說明.lnk"), Path.Combine(Root, "使用說明.html"));
 	}
 
 	// AI 語氣回信：個人語氣範例、名字與簽名不留存；AI 模型（約 4.7 GB）一併移除。
@@ -177,7 +180,7 @@ internal class Remove
 	// 只刪 progress.json 記錄的那兩個資料夾，且名稱必須相符。
 	private static string RemoveMailFolders()
 	{
-		string progress = Path.Combine(Root, "phase5\\progress.json");
+		string progress = Path.Combine(Root, "app\\core\\progress.json");
 		if (!File.Exists(progress)) return "\n沒有找到資料夾紀錄，Outlook 資料夾未變動。";
 		string text = File.ReadAllText(progress);
 		object app = Activator.CreateInstance(Type.GetTypeFromProgID("Outlook.Application"));
@@ -231,11 +234,13 @@ internal class Remove
 				throw new Exception("請先用新版安裝檔修復解除安裝登錄。");
 			}
 		}
-		foreach (Process p in Process.GetProcessesByName("RUN_5"))
+		List<Process> procs = new List<Process>(Process.GetProcessesByName("OutlookAISecretary"));
+		procs.AddRange(Process.GetProcessesByName("RUN_5"));
+		foreach (Process p in procs)
 		{
 			try
 			{
-				if (Same(p.MainModule.FileName, Path.Combine(Root, "RUN_5.exe")))
+				if (Same(p.MainModule.FileName, Path.Combine(Root, "OutlookAISecretary.exe")) || Same(p.MainModule.FileName, Path.Combine(Root, "RUN_5.exe")))
 				{
 					throw new IOException("請右鍵點通知區域的信封，選「結束 Outlook AI 秘書」再重試。");
 				}
@@ -243,7 +248,7 @@ internal class Remove
 			catch (Win32Exception) { }
 			catch (InvalidOperationException) { }
 		}
-		string lockPath = Path.Combine(Root, "phase3\\session.lock");
+		string lockPath = Path.Combine(Root, "app\\habits\\session.lock");
 		CheckPath(Root, lockPath);
 		Safe(Root);
 		string folderNote = "";

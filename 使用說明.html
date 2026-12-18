@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outlook AI 秘書 使用說明</title>
+<style>
+  :root { --ink:#1f2933; --muted:#5f6b76; --line:#d9e2ec; --bg:#f7f9fb; --accent:#0f5c63; --soft:#e6f2f2; --warn:#8a4b00; --warnbg:#fff4e0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC",sans-serif; color:var(--ink); background:var(--bg); line-height:1.75; font-size:15px; }
+  header { background:var(--accent); color:#fff; padding:28px 32px 22px; }
+  header h1 { margin:0; font-size:26px; letter-spacing:.5px; }
+  header p { margin:6px 0 0; opacity:.9; }
+  .wrap { display:flex; gap:28px; max-width:1100px; margin:0 auto; padding:24px 32px 60px; }
+  nav { flex:0 0 210px; position:sticky; top:16px; align-self:flex-start; background:#fff; border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  nav b { display:block; font-size:13px; color:var(--muted); margin-bottom:6px; }
+  nav a { display:block; color:var(--ink); text-decoration:none; padding:3px 0; font-size:14px; }
+  nav a:hover { color:var(--accent); }
+  main { flex:1; min-width:0; }
+  section { background:#fff; border:1px solid var(--line); border-radius:8px; padding:20px 26px; margin-bottom:18px; }
+  h2 { margin:0 0 10px; font-size:20px; color:var(--accent); }
+  h3 { margin:18px 0 6px; font-size:16px; }
+  ul, ol { padding-left:22px; margin:6px 0; }
+  li { margin:3px 0; }
+  .note { background:var(--soft); border-left:4px solid var(--accent); padding:10px 14px; border-radius:4px; margin:10px 0; }
+  .warn { background:var(--warnbg); border-left:4px solid var(--warn); padding:10px 14px; border-radius:4px; margin:10px 0; }
+  table { border-collapse:collapse; width:100%; margin:8px 0; font-size:14px; }
+  th, td { border:1px solid var(--line); padding:7px 10px; text-align:left; vertical-align:top; }
+  th { background:var(--bg); font-weight:600; }
+  code, .path { font-family:Consolas,"Cascadia Mono",monospace; background:var(--bg); border:1px solid var(--line); border-radius:3px; padding:0 4px; font-size:13px; }
+  pre.tree { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:12px 16px; font-family:Consolas,"Cascadia Mono","Microsoft JhengHei UI",monospace; font-size:13px; line-height:1.6; overflow-x:auto; }
+  .step { display:inline-block; background:var(--accent); color:#fff; border-radius:10px; padding:0 8px; font-size:12px; margin-right:6px; }
+  details { border:1px solid var(--line); border-radius:6px; padding:8px 12px; margin:8px 0; }
+  summary { cursor:pointer; font-weight:600; }
+  footer { text-align:center; color:var(--muted); font-size:13px; }
+  @media (max-width:800px) { .wrap { flex-direction:column; } nav { position:static; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Outlook AI 秘書 使用說明</h1>
+  <p>同仁版。全部在你的電腦上執行；草稿由你核對後手動寄出。</p>
+</header>
+<div class="wrap">
+<nav>
+  <b>目錄</b>
+  <a href="#what">這是什麼</a>
+  <a href="#need">需要什麼</a>
+  <a href="#install">安裝</a>
+  <a href="#daily">每天怎麼用</a>
+  <a href="#reply">什麼信會擬回覆</a>
+  <a href="#tone">AI 語氣回信</a>
+  <a href="#update">更新</a>
+  <a href="#remove">解除安裝</a>
+  <a href="#folders">安裝資料夾裡有什麼</a>
+  <a href="#faq">常見問題</a>
+</nav>
+<main>
+
+<section id="what">
+  <h2>這是什麼</h2>
+  <p>Outlook AI 秘書在背景幫你看 Classic Outlook 預設信箱的新信，替需要回覆的信先擬好草稿，放在信箱裡的「AI秘書」資料夾。</p>
+  <ul>
+    <li><b>回覆草稿</b>：一般回覆、詢價（RFQ）、交期與品質問題等，依信件內容擬好草稿，附件會先核對。</li>
+    <li><b>附件判讀</b>：讀 Excel、Word、PDF、圖片（Windows OCR）與 DWG/DXF 圖面，把型號、數量、版本等整理進草稿。</li>
+    <li><b>案件追蹤與早報（選用）</b>：比對你寄出的信，追蹤還沒結案的案件，提醒你追問，並每天在「AI秘書早報」整理一份摘要。</li>
+    <li><b>AI 語氣回信（選用）</b>：用你自己寄出的信學你的語氣，把一般回覆草稿改寫得像你寫的。</li>
+  </ul>
+  <div class="note">秘書<b>只建立草稿，不會自動寄信</b>，也不會刪除、移動或修改你的原信。請在「AI秘書」核對收件人、副本、內容與附件後，自己按寄出。</div>
+</section>
+
+<section id="need">
+  <h2>需要什麼</h2>
+  <ul>
+    <li>Windows 10／11（64 位元），已安裝並登入 <b>Classic Outlook</b>（傳統版）。</li>
+    <li>不需要系統管理員權限、不用另外安裝 Python，也不需要雲端 AI 帳戶。</li>
+    <li>選用 AI 語氣回信時，另外需要「AI Model」資料夾（約 4.7 GB，請洽管理者），以及下面的硬體。</li>
+  </ul>
+  <h3>AI 語氣回信的硬體檢查</h3>
+  <p>安裝的第 3 步會自動檢查這台電腦，並告訴你結果。AI 用處理器（CPU）執行，不需要顯示卡。</p>
+  <table>
+    <tr><th>結果</th><th>條件</th><th>會怎樣</th></tr>
+    <tr><td>適合</td><td>處理器支援 AVX2、記憶體 16 GB 以上、6 個執行緒以上、磁碟剩 6 GB 以上</td><td>每封回信約 20 到 40 秒，AI 在背景寫，預設勾選</td></tr>
+    <tr><td>可以，但會比較慢</td><td>沒有 AVX2、記憶體低於 16 GB，或執行緒少於 6</td><td>每封約 40 秒到 2 分鐘，AI 寫信時 Outlook、Excel 偶爾會變慢；預設不勾，想用可以自己勾</td></tr>
+    <tr><td>不適合</td><td>處理器不支援 AVX、記憶體不到 8 GB，或磁碟剩不到 6 GB</td><td>不能啟用 AI；其他功能照常，回覆草稿用原本的範本</td></tr>
+  </table>
+</section>
+
+<section id="install">
+  <h2>安裝</h2>
+  <p>把「Outlook AI 秘書 安裝.exe」放在本機資料夾；要用 AI 語氣回信的話，把「AI Model」資料夾放在它旁邊。雙擊安裝檔，整個安裝都在同一個視窗裡完成：</p>
+  <ol>
+    <li><span class="step">1/4</span><b>功能說明</b>：勾選同意建立 AI秘書 資料夾、郵件摘要及草稿。可以按「變更位置…」選安裝位置（預設在 <span class="path">%LOCALAPPDATA%\OutlookAIManager</span>；不接受網路磁碟、OneDrive、Program Files）。</li>
+    <li><span class="step">2/4</span><b>監控範圍</b>：預設只看收件匣新信。可另外勾選其他業務資料夾、原信分類標籤、寄件學習、案件追蹤與早報、近一年詢價回查、登入時自動啟動、桌面捷徑。</li>
+    <li><span class="step">3/4</span><b>AI 語氣回信</b>：顯示有沒有找到 AI Model 和硬體檢查結果。找不到時可以按「選擇資料夾…」指定位置。按「下一步」開始安裝程式。</li>
+    <li><span class="step">4/4</span><b>AI 語氣回信設定</b>（有勾選時）：核對名字與簽名，勾選同意讀取寄件備份，按「啟用並建立語氣範例」。會複製 AI 模型並讀你寄出的信，約 1 到 3 分鐘，有進度條。也可以按「之後再設定」。</li>
+  </ol>
+  <p>最後一頁會顯示安裝結果。安裝時會在預設信箱建立「AI秘書」資料夾，信箱裡已經有同名資料夾就直接沿用。</p>
+</section>
+
+<section id="daily">
+  <h2>每天怎麼用</h2>
+  <ul>
+    <li>從桌面或開始功能表的「Outlook AI 秘書」開啟。關閉視窗後仍會在<b>通知區域</b>（右下角，或按上箭頭）以信封圖示執行。</li>
+    <li>雙擊信封開啟控制視窗。右鍵選單：開啟控制視窗、暫停監控、登入時自動啟動、<b>使用說明</b>、結束 Outlook AI 秘書。</li>
+    <li>新草稿放在 Outlook 的「AI秘書」資料夾。打開核對後按寄出即可；不需要的草稿直接刪除。</li>
+    <li>選用案件追蹤時，每天的摘要放在「AI秘書早報」。</li>
+  </ul>
+</section>
+
+<section id="reply">
+  <h2>什麼信會擬回覆</h2>
+  <ul>
+    <li>信裡有明確的請求或問題（例如「請回覆」「請提供」「可否」「麻煩」），或是詢價、交期、品質相關的信，會擬回覆草稿。</li>
+    <li><b>報告、通知、週報、月報、會議記錄、電子報這類知會信</b>，沒有直接要你回覆時，不擬草稿，標成「待確認」。</li>
+    <li>網址裡的問號、「確認是否」這類描述性的字句，不會被當成在問你。</li>
+    <li><b>同一串往來</b>：已經有較新的來信，或你已經回過信時，舊的那封不再擬草稿，只針對最新一封。</li>
+    <li>草稿用 Outlook 的「回覆」建立，前面的往來會附在下面；AI 只讀最新的那一段，信串再長也不會被帶偏。</li>
+  </ul>
+</section>
+
+<section id="tone">
+  <h2>AI 語氣回信</h2>
+  <p>AI 用你自己寄出的信學你的語氣，把一般回覆草稿改寫得像你寫的。全部在這台電腦上執行，不連網、不上傳；語氣範例用你的 Windows 帳戶加密，只有你能讀。</p>
+  <h3>會讀哪些信</h3>
+  <ul>
+    <li>你寄出的信：<b>寄件備份</b>，以及被規則或你手動搬到<b>收件匣或其他資料夾</b>、寄件人是你本人的信。同一封信只算一次。</li>
+    <li>不讀：刪除的郵件、草稿、寄件匣、垃圾郵件、AI秘書 資料夾。</li>
+    <li>範圍：最近 6 個月、最多 2,000 封，收滿 400 則語氣範例就停；不到 150 則才放寬到 12 個月。</li>
+    <li>不收：轉寄、自動回覆、休假通知、群發（收件人超過 10 人）、只寄給自己、加密或機密信。</li>
+    <li>之後每天只補新寄出的信。</li>
+  </ul>
+  <h3>設定、試寫與停用</h3>
+  <p>開始功能表的「<b>AI語氣回信設定</b>」可以重新建立範例、改名字和簽名、「試寫一封看看」（只顯示不存檔），或「停用 AI 語氣回信」。上方狀態會顯示目前幾則範例，以及上次讀了幾封信（寄件備份幾封、其他資料夾幾封）。</p>
+  <div class="warn">AI 不會自己編價格、交期或數量；需要時會寫【待確認】。原信沒有的數字會在草稿最上面標出來請你核對。機密信、太長的信、AI 逾時或出錯時，一律改用範本草稿。</div>
+</section>
+
+<section id="update">
+  <h2>更新</h2>
+  <ol>
+    <li>在通知區域的信封按右鍵，選「結束 Outlook AI 秘書」。</li>
+    <li>執行新的「Outlook AI 秘書 安裝.exe」。畫面會顯示目前版本、要更新到的版本，以及<b>本次更新內容</b>。</li>
+    <li>按「更新」。帳戶、設定、紀錄和學習資料都會保留；更新完成後不會留下舊版備份。</li>
+    <li>已啟用 AI 語氣回信時，會接著用新版方式重新整理語氣範例，完成頁會顯示讀了幾封信、整理出幾則範例。</li>
+  </ol>
+  <p>從舊版（資料夾名稱是 phase2b…phase7f、主程式叫 RUN_5.exe）更新時，會自動把資料搬到新的位置，捷徑和登入啟動也會改指新的主程式。</p>
+</section>
+
+<section id="remove">
+  <h2>解除安裝</h2>
+  <ol>
+    <li>先在信封右鍵選「結束 Outlook AI 秘書」。</li>
+    <li>Windows 設定 → 應用程式 → 已安裝的應用程式，找到「Outlook AI 秘書」，選解除安裝。</li>
+  </ol>
+  <ul>
+    <li><b>預設全部刪除</b>：程式、捷徑、登入啟動、設定、紀錄、案件資料、學習資料、語氣範例與 AI 模型，電腦上不留東西。</li>
+    <li>可勾選「<b>保留我的設定和學習資料，之後重新安裝時沿用</b>」（預設不勾）。勾了的話，資料留在原本的資料夾，下次安裝到同一位置會自動接回去。</li>
+    <li>Outlook 裡的「AI秘書」「AI秘書早報」資料夾和裡面的草稿<b>一律保留</b>，重新安裝時直接沿用。</li>
+  </ul>
+</section>
+
+<section id="folders">
+  <h2>安裝資料夾裡有什麼</h2>
+<pre class="tree">OutlookAIManager\
+├─ OutlookAISecretary.exe   主程式（通知區域的信封）
+├─ Uninstall.exe            解除安裝
+├─ FolderInit.ps1           安裝時建立／核對 AI秘書 資料夾
+├─ 使用說明.html             這份說明
+├─ THIRD-PARTY.txt          第三方元件授權
+├─ app\                     秘書的程式
+│  ├─ core\                 主流程：讀新信、擬草稿、設定與進度
+│  ├─ decide\               判斷要不要回、怎麼回
+│  ├─ habits\               寫信習慣與監控狀態
+│  ├─ engine\               比對規則
+│  ├─ rfq\                  詢價信判讀
+│  ├─ attachments\          附件讀取
+│  ├─ ocr\                  圖片文字辨識（Windows OCR）
+│  ├─ drawings\             DWG/DXF 圖面判讀
+│  ├─ review\  digest\      工程資料整理
+│  ├─ jobs\                 背景工作佇列
+│  ├─ drafts\               草稿建立
+│  ├─ archive\              近一年詢價回查
+│  ├─ cases\                案件資料庫
+│  ├─ analysis\  coverage\  案件進度分析
+│  ├─ planner\              追問與回覆規劃
+│  ├─ reminders\            提醒
+│  └─ briefing\             AI秘書早報
+├─ local_ai\                AI 語氣回信（AI 模型、語氣範例、設定畫面）
+├─ runtime\                 內建的 Python 與 PowerShell
+├─ assets\                  圖示
+└─ work\                    暫存檔</pre>
+  <p>你的資料（設定、進度、案件資料庫、學習資料、語氣範例）放在各功能資料夾裡，例如 <span class="path">app\core\progress.json</span>、<span class="path">app\cases\cases.sqlite3</span>、<span class="path">local_ai\tone\pool.bin</span>。請不要手動修改或搬移。</p>
+</section>
+
+<section id="faq">
+  <h2>常見問題</h2>
+  <details><summary>通知區域找不到信封圖示？</summary><p>圖示位置由 Windows 管理，請按工作列右下角的上箭頭找。也可以從開始功能表再開一次「Outlook AI 秘書」。</p></details>
+  <details><summary>為什麼這封信沒有擬草稿？</summary><p>可能是知會信（報告、通知）、同一串已經有較新的來信或你已經回過、或不在監控範圍內。這類信會標成「待確認」。</p></details>
+  <details><summary>草稿會自動寄出嗎？</summary><p>不會。所有草稿都要你核對後自己按寄出。</p></details>
+  <details><summary>安裝時說找不到 AI Model？</summary><p>把「AI Model」資料夾放在安裝檔旁邊，或在第 3 步按「選擇資料夾…」指定。沒有 AI Model 也能正常使用，回覆草稿用原本的範本；之後可以從「AI語氣回信設定」再設定。</p></details>
+  <details><summary>AI 寫得不像我？</summary><p>開「AI語氣回信設定」按「重新建立語氣範例」。若你常把寄出的信搬到其他資料夾，新版也會一起讀。範例太少（不到 10 則）時不會啟用。</p></details>
+  <details><summary>電腦變慢？</summary><p>AI 寫信時會用到較多處理器與記憶體。可用記憶體不到 6 GB 時，那封信會自動改用範本草稿。不想用可以在「AI語氣回信設定」停用。</p></details>
+  <details><summary>「AI語氣回信設定」打不開？</summary><p>請不要用「以系統管理員身分執行」開啟，系統管理員身分讀不到一般身分開著的 Outlook。請先開啟並登入 Classic Outlook。</p></details>
+  <details><summary>換電腦怎麼辦？</summary><p>在新電腦重新安裝即可。語氣範例用原電腦的 Windows 帳戶加密，不能複製過去，新電腦會重新建立。</p></details>
+</section>
+
+<footer>Outlook AI 秘書 · 這份說明會隨每次更新一起更新。</footer>
+</main>
+</div>
+</body>
+</html>

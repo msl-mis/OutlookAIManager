@@ -27,9 +27,16 @@ try{
     $base=Join-Path $work 'base.zip'
     $s=$asm.GetManifestResourceStream('team.zip');$f=[IO.File]::Create($base);$s.CopyTo($f);$f.Close();$s.Close()
     [IO.Compression.ZipFile]::ExtractToDirectory($base,$stage)
+    # 1.2 的底是舊的資料夾結構（phase2b…phase7f）：只留不在版控的兩樣（預設 local.json、ACadSharp.dll），搬到 app 下的新位置，其餘舊程式檔不要。
+    $oldRun5=(Get-FileHash -LiteralPath (Join-Path $stage 'RUN_5.exe') -Algorithm SHA256).Hash
+    New-Item -ItemType Directory -Force (Join-Path $stage 'app\habits'),(Join-Path $stage 'app\drawings')|Out-Null
+    Move-Item (Join-Path $stage 'phase3\local.json') (Join-Path $stage 'app\habits\local.json')
+    Move-Item (Join-Path $stage 'phase6g\lib') (Join-Path $stage 'app\drawings\lib')
+    Get-ChildItem $stage -Directory -Filter 'phase*'|Remove-Item -Recurse -Force
+    foreach($old in 'RUN_5.exe','matching_2d.py','rules_2d.json'){Remove-Item (Join-Path $stage $old) -Force -ErrorAction SilentlyContinue}
 
     # 2. 蓋上這個庫的程式檔（安裝程式原始碼、說明文件與另行內嵌的檔案除外）
-    $skip='^(README\.md|\.gitignore|installer/.*|FolderInit\.ps1|使用說明(-1\.[12])?\.txt|使用說明-1\.3\.txt)$'
+    $skip='^(README\.md|\.gitignore|installer/.*|FolderInit\.ps1|使用說明.*)$'
     foreach($rel in (git -c core.quotepath=false ls-files)){
         if($rel -match $skip){continue}
         $to=Join-Path $stage $rel
@@ -38,7 +45,7 @@ try{
     }
     Get-ChildItem $stage -Recurse -Directory -Filter __pycache__|Remove-Item -Recurse -Force
     # 舊版說明、更新說明與開發用檔案不放到使用者電腦
-    foreach($junk in '使用說明.txt','使用說明-1.*.txt','*版更新說明.txt','run_5.cmd','local_ai\bench.py','local_ai\make-pack.ps1','assets\icons\*.png'){
+    foreach($junk in '使用說明.txt','使用說明-1.*.txt','*版更新說明.txt','run_5.cmd','local_ai\make-pack.ps1','assets\icons\*.png','assets\icons\secretary-tray.ico'){
         Remove-Item (Join-Path $stage $junk) -Force -ErrorAction SilentlyContinue
     }
 
@@ -46,7 +53,6 @@ try{
     $sha={param($p)(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash}
     $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $icon=Join-Path $repo 'assets\icons\secretary.ico'
-    $oldRun5=& $sha (Join-Path $stage 'RUN_5.exe')
     $nums=($Version.Split('.')+@('0','0','0'))[0..3] -join '.'
     @"
 // 由 installer\build.ps1 產生，請勿手改。
@@ -61,13 +67,13 @@ internal static class RunVer
 	public const string Version = "$Version";
 }
 "@|Set-Content (Join-Path $work 'RunVer.cs') -Encoding utf8
-    & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/win32icon:$icon" "/out:$(Join-Path $stage 'RUN_5.exe')" /r:System.dll /r:System.Core.dll /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+    & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/win32icon:$icon" "/out:$(Join-Path $stage 'OutlookAISecretary.exe')" /r:System.dll /r:System.Core.dll /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
         (Join-Path $PSScriptRoot 'run5\Tray.cs') (Join-Path $PSScriptRoot 'run5\Desk.cs') (Join-Path $work 'RunVer.cs')
     if($LASTEXITCODE){throw 'RUN_5.exe 編譯失敗'}
 
     # 4. 版本核對用的雜湊
-    $run5=& $sha (Join-Path $stage 'RUN_5.exe')
-    $start=& $sha (Join-Path $stage 'phase5\start.ps1')
+    $run5=& $sha (Join-Path $stage 'OutlookAISecretary.exe')
+    $start=& $sha (Join-Path $stage 'app\core\start.ps1')
     # 之前發行過的版本（releases.txt：每行「版本 RUN_5雜湊 start雜湊」）都可以就地升級
     $relFile=Join-Path $PSScriptRoot 'releases.txt'
     $released=foreach($l in Get-Content $relFile -Encoding utf8|Where-Object{$_ -match '^\S+\s+[0-9A-F]{64}\s+[0-9A-F]{64}'}){$v=$l -split '\s+';"`t`tnew string[] { `"$($v[1])`", `"$($v[2])`" },`n"}
@@ -92,8 +98,8 @@ $released		new string[] { "$run5", "$start" }
 "@|Set-Content (Join-Path $work 'Ver.cs') -Encoding utf8
 
     # 5. 解除安裝用的程式清單（雜湊相符才刪），含另行內嵌的 FolderInit.ps1 與使用說明
-    $guide=Join-Path $repo "使用說明-$(($Version.Split('.'))[0..1] -join '.').txt"
-    $extra=@{'FolderInit.ps1'=(Join-Path $repo 'FolderInit.ps1');'使用說明.txt'=$guide}
+    $guide=Join-Path $repo '使用說明.html'
+    $extra=@{'FolderInit.ps1'=(Join-Path $repo 'FolderInit.ps1');'使用說明.html'=$guide}
     $lines=foreach($file in Get-ChildItem $stage -Recurse -File){
         "$((& $sha $file.FullName).ToLowerInvariant()) $([IO.Path]::GetRelativePath($stage,$file.FullName).Replace('\','/'))"
     }

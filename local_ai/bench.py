@@ -40,7 +40,7 @@ def process(p):
 def p95(a):
     return sorted(a)[math.ceil(len(a)*.95)-1] if a else None
 def heartbeat():
-    try:return (root.parent/'phase5/health.json').stat().st_mtime
+    try:return (root.parent/'app/core/health.json').stat().st_mtime
     except OSError:return 0
 def observe(p=None,seconds=12):
     start=time.monotonic()

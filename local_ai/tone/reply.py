@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[1]
-sys.path[:0]=[str(ROOT/'phase5'),str(ROOT)]
+sys.path[:0]=[str(ROOT/'app'/'core'),str(ROOT/'app')]
 from daily import strip_history,BOUNDARY
 def load_config():
     cfg=json.loads((HERE/'config.json').read_text('utf-8-sig'))

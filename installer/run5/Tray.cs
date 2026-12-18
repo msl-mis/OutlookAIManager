@@ -1,4 +1,4 @@
-// RUN_5.exe：通知區域的信封與監控視窗。由 1.2 版反編譯還原，版本字樣改由 installer\build.ps1 產生的 RunVer.cs 提供。
+// OutlookAISecretary.exe（舊名 RUN_5.exe）：通知區域的信封與監控視窗。由 1.2 版反編譯還原，版本字樣改由 installer\build.ps1 產生的 RunVer.cs 提供。
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -149,7 +149,7 @@ internal class Tray : ApplicationContext
 			{
 				throw new Exception("缺少執行環境");
 			}
-			ProcessStartInfo processStartInfo = new ProcessStartInfo(Worker(), "-NoLogo -NoProfile -NonInteractive -STA -File \"" + Path.Combine(root, "phase5\\start.ps1") + "\" -TrayId " + text + " -Owner " + Process.GetCurrentProcess().Id);
+			ProcessStartInfo processStartInfo = new ProcessStartInfo(Worker(), "-NoLogo -NoProfile -NonInteractive -STA -File \"" + Path.Combine(root, "app\\core\\start.ps1") + "\" -TrayId " + text + " -Owner " + Process.GetCurrentProcess().Id);
 			processStartInfo.WorkingDirectory = root;
 			processStartInfo.UseShellExecute = false;
 			processStartInfo.CreateNoWindow = true;
@@ -206,7 +206,7 @@ internal class Tray : ApplicationContext
 
 	private string Health()
 	{
-		string path = Path.Combine(root, "phase5\\tray-status.txt");
+		string path = Path.Combine(root, "app\\core\\tray-status.txt");
 		if (!File.Exists(path) || File.GetLastWriteTimeUtc(path) < launched.AddSeconds(-1.0))
 		{
 			return "";
@@ -331,7 +331,7 @@ internal class Tray : ApplicationContext
 		});
 		contextMenuStrip.Items.Add("使用說明", null, (object param0, EventArgs param1) =>
 		{
-			string guide = Path.Combine(root, "使用說明.txt");
+			string guide = Path.Combine(root, "使用說明.html");
 			if (File.Exists(guide)) Process.Start(guide);
 			else MessageBox.Show("找不到使用說明檔。", "Outlook AI 秘書");
 		});
