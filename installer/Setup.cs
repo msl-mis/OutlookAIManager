@@ -19,7 +19,83 @@ internal class Setup : Form
 
 	private const string PackName = "AI加購包";
 
-	private string target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OutlookAIManager");
+	private const string AppName = "OutlookAIManager";
+
+	private static readonly string DefaultTarget = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
+
+	private const string Features = "主要功能\n・整理收件匣新信，在本機分析並建立回覆草稿\n・案件追蹤、追問提醒及 AI秘書早報（選用）\n・AI 語氣回信：學你寄出的信的語氣改寫草稿（選用）\n・草稿由你核對收件人及附件後自行寄出";
+
+	// 已安裝過就沿用登錄的安裝位置（可能不是預設位置）。
+	private string target = Installed() ?? DefaultTarget;
+
+	private Label where;
+
+	private static string Installed()
+	{
+		try
+		{
+			using (RegistryKey k = Registry.CurrentUser.OpenSubKey(reg))
+			{
+				string p = k == null ? null : k.GetValue("InstallLocation") as string;
+				if (!string.IsNullOrEmpty(p) && File.Exists(Path.Combine(p, "RUN_5.exe"))) return p;
+			}
+		}
+		catch { }
+		return null;
+	}
+
+	// 自選安裝位置：選一個資料夾，程式裝在它底下的 OutlookAIManager。
+	// 不必管理員權限，所以只接受目前使用者能寫入的本機磁碟；不接受網路路徑、Program Files、Windows 及雲端同步資料夾。
+	private static string CheckTarget(string parent)
+	{
+		string full = Path.GetFullPath(parent);
+		if (full.StartsWith("\\\\")) return "請選本機磁碟，不能裝在網路路徑。";
+		DriveInfo drive = new DriveInfo(Path.GetPathRoot(full));
+		if (drive.DriveType != DriveType.Fixed) return "請選本機硬碟，不能裝在隨身碟或網路磁碟。";
+		foreach (Environment.SpecialFolder sf in new Environment.SpecialFolder[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.Windows })
+		{
+			string sp = Environment.GetFolderPath(sf);
+			if (sp.Length > 0 && (full + "\\").StartsWith(sp + "\\", StringComparison.OrdinalIgnoreCase)) return "Program Files 及 Windows 資料夾需要管理員權限，請選其他位置。";
+		}
+		foreach (string v in new string[] { "OneDrive", "OneDriveCommercial", "OneDriveConsumer" })
+		{
+			string sp = Environment.GetEnvironmentVariable(v);
+			if (!string.IsNullOrEmpty(sp) && (full + "\\").StartsWith(sp.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return "OneDrive 會同步並鎖住檔案，請選不在 OneDrive 裡的位置。";
+		}
+		string dest = Path.Combine(full, AppName);
+		if (dest.Length > 80) return "路徑太長，請選短一點的位置（例如 D:\\Apps）。";
+		if (Directory.Exists(dest) || File.Exists(dest)) return "這裡已經有 " + AppName + " 資料夾，請換一個位置。";
+		try
+		{
+			string probe = Path.Combine(full, "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
+			File.WriteAllText(probe, "");
+			File.Delete(probe);
+		}
+		catch
+		{
+			return "目前帳戶不能寫入這個資料夾，請選其他位置。";
+		}
+		return null;
+	}
+
+	private void PickTarget()
+	{
+		using (FolderBrowserDialog d = new FolderBrowserDialog())
+		{
+			d.Description = "選擇要安裝的位置（會在裡面建立 " + AppName + " 資料夾）";
+			d.ShowNewFolderButton = true;
+			d.SelectedPath = Path.GetDirectoryName(target);
+			if (d.ShowDialog(this) != DialogResult.OK) return;
+			string err = CheckTarget(d.SelectedPath);
+			if (err != null)
+			{
+				MessageBox.Show(err, "安裝位置", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+				return;
+			}
+			target = Path.Combine(Path.GetFullPath(d.SelectedPath), AppName);
+			where.Text = "安裝位置\n" + target;
+		}
+	}
 
 	private Button next;
 
@@ -378,10 +454,13 @@ internal class Setup : Form
 		{
 		case 0:
 			Desk.Text(this, "1 / 3   Outlook AI 秘書 · 同仁版 " + Ver.Version, 18, 48, true);
-			Desk.Text(this, Ver.Changes, 76, 124, false);
+			Desk.Text(this, Features, 76, 124, false);
 			Desk.Text(this, "限 Windows x64 及已登入的 Classic Outlook。僅安裝於目前使用者帳戶，無需管理員權限。", 208, 62, false);
 			Desk.Text(this, "讀取預設信箱的新信與附件，在本機分析並建立草稿。請遵守公司規定，核對收件人及附件後自行寄出。", 275, 68, false);
-			Desk.Text(this, "安裝位置\n%LOCALAPPDATA%\\OutlookAIManager", 348, 63, false);
+			where = Desk.Text(this, "安裝位置\n" + target, 348, 63, false);
+			where.Width = 340;
+			Button change = Desk.Btn(this, "變更位置…", 372, 352, 106);
+			change.Click += (s, e) => PickTarget();
 			Controls.Add(agree);
 			next = Desk.Btn(this, "下一步", 315, 473, 153);
 			next.Enabled = agree.Checked;
@@ -439,8 +518,17 @@ internal class Setup : Form
 		}
 		if (Directory.Exists(target))
 		{
-			MessageBox.Show("安裝位置已存在，不會覆蓋現有設定。");
+			MessageBox.Show("安裝位置已存在，不會覆蓋現有設定。請按「變更位置…」換一個位置。");
 			return;
+		}
+		if (!string.Equals(target, DefaultTarget, StringComparison.OrdinalIgnoreCase))
+		{
+			string err = CheckTarget(Path.GetDirectoryName(target));
+			if (err != null)
+			{
+				MessageBox.Show(err);
+				return;
+			}
 		}
 		busy = true;
 		foreach (Control c in Controls) c.Enabled = false;
@@ -514,7 +602,7 @@ internal class Setup : Form
 		Setup f = new Setup();
 		if (File.Exists(f.AppPath()))
 		{
-			DialogResult r = MessageBox.Show("已安裝同仁版。請先結束 RUN_5。\n\n" + Ver.Changes + "\n\n是：升級至 " + Ver.Version + "，保留資料並備份舊版。\n否：直接開啟 RUN_5。\n取消：離開。", "Outlook AI 秘書 " + Ver.Version, MessageBoxButtons.YesNoCancel);
+			DialogResult r = MessageBox.Show("已安裝同仁版。請先結束 RUN_5。\n\n是：升級至 " + Ver.Version + "，保留資料並備份舊版。\n否：直接開啟 RUN_5。\n取消：離開。", "Outlook AI 秘書 " + Ver.Version, MessageBoxButtons.YesNoCancel);
 			if (r == DialogResult.Yes)
 			{
 				f.Shown += (s, e) => f.Repair();

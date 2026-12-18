@@ -14,7 +14,22 @@ internal class Remove
 {
 	public const string Reg = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OutlookAIManager.Run5";
 
-	public static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OutlookAIManager");
+	// 安裝位置可自選：以登錄的 InstallLocation 為準，沒有登錄才用預設位置。下面仍會核對本程式就是那裡的 Uninstall.exe。
+	public static readonly string Root = InstallRoot();
+
+	private static string InstallRoot()
+	{
+		try
+		{
+			using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Reg))
+			{
+				string p = k == null ? null : k.GetValue("InstallLocation") as string;
+				if (!string.IsNullOrEmpty(p) && Path.IsPathRooted(p)) return Path.GetFullPath(p).TrimEnd('\\');
+			}
+		}
+		catch { }
+		return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OutlookAIManager");
+	}
 
 	private static readonly string Exe = Path.Combine(Root, "Uninstall.exe");
 
