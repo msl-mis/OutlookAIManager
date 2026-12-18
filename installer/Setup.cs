@@ -490,21 +490,28 @@ internal class Setup : Form
 		return last;
 	}
 
+	// 最後一頁：完成訊息顯示在同一個視窗裡，不另外跳視窗。
 	private void Finish(string message, bool start)
 	{
 		busy = false;
-		MessageBox.Show(message);
-		if (start)
+		Controls.Clear();
+		Desk.Text(this, "完成", 20, 45, true);
+		Desk.Text(this, message, 74, 380, false);
+		Button close = Desk.Btn(this, start ? "關閉並啟動秘書" : "關閉", 288, 473, 190);
+		close.Click += (s, e) =>
 		{
-			try
+			if (start)
 			{
-				ProcessStartInfo psi = new ProcessStartInfo(AppPath());
-				psi.WorkingDirectory = target;
-				Process.Start(psi);
+				try
+				{
+					ProcessStartInfo psi = new ProcessStartInfo(AppPath());
+					psi.WorkingDirectory = target;
+					Process.Start(psi);
+				}
+				catch { }
 			}
-			catch { }
-		}
-		Close();
+			Close();
+		};
 	}
 
 	private void Asked()
@@ -599,14 +606,7 @@ internal class Setup : Form
 			string text4 = g.Length > 3 ? g[3] : result;
 			if (g[0] == "DONE")
 			{
-				status.ForeColor = System.Drawing.Color.DarkGreen;
-				status.Text = text4;
-				bar.Value = bar.Maximum;
-				Controls.Remove(go);
-				Controls.Remove(skip);
-				Button fin = Desk.Btn(this, "完成", 315, 473, 153);
-				fin.Click += (s2, e2) => Finish(done + "\n\nAI 語氣回信已啟用，回覆草稿會用你的語氣寫。", start);
-				busy = false;
+				Finish(done + "\n\nAI 語氣回信已啟用，回覆草稿會用你的語氣寫。\n" + text4, start);
 			}
 			else
 			{
@@ -661,7 +661,8 @@ internal class Setup : Form
 				AiPage(pack, done, false);
 				return;
 			}
-			MessageBox.Show(done);
+			Finish(done, false);
+			return;
 		}
 		catch (Exception ex)
 		{
