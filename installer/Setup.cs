@@ -532,20 +532,24 @@ internal class Setup : Form
 		Desk.Text(this, "完成", 20, 45, true);
 		Desk.Text(this, message, 74, 380, false);
 		Button close = Desk.Btn(this, start ? "關閉並啟動秘書" : "關閉", 288, 473, 190);
-		close.Click += (s, e) =>
+		close.Click += (s, e) => Close();
+		// 按按鈕或視窗右上角的 × 都一樣：要啟動的就把秘書開起來（更新後一律重新啟動）
+		if (start)
 		{
-			if (start)
+			FormClosed += (s, e) =>
 			{
 				try
 				{
-					ProcessStartInfo psi = new ProcessStartInfo(AppPath());
-					psi.WorkingDirectory = target;
-					Process.Start(psi);
+					if (Running().Length == 0)
+					{
+						ProcessStartInfo psi = new ProcessStartInfo(AppPath());
+						psi.WorkingDirectory = target;
+						Process.Start(psi);
+					}
 				}
 				catch { }
-			}
-			Close();
-		};
+			};
+		}
 	}
 
 	private void Asked()
@@ -695,7 +699,7 @@ internal class Setup : Form
 		}))));
 		string[] g = res.Split(new char[] { '|' }, 4);
 		string text4 = g.Length > 3 ? g[3] : res;
-		Finish(done + "\n\n" + (g[0] == "DONE" ? text4 : "語氣範例沒有重新整理（" + text4 + "），會沿用原本的範例，明天會自動再試。"), false);
+		Finish(done + "\n\n" + (g[0] == "DONE" ? text4 : "語氣範例沒有重新整理（" + text4 + "），會沿用原本的範例，明天會自動再試。"), true);
 	}
 
 	private string InstalledVersion()
@@ -804,10 +808,10 @@ internal class Setup : Form
 			string notes = await CheckFolder();
 			if (pack != null || PackInstalled()) notes += AiLink();
 			RememberPack(pack);
-			string done = "Outlook AI 秘書已更新到版本 " + Ver.Version + "，帳戶與紀錄都保留。" + notes + "\n請從桌面或開始功能表的「Outlook AI 秘書」開啟。";
+			string done = "Outlook AI 秘書已更新到版本 " + Ver.Version + "，帳戶與紀錄都保留。" + notes + "\n按「關閉並啟動秘書」就會重新開始監控。";
 			if (wantAi)
 			{
-				AiPage(pack, done, false);
+				AiPage(pack, done, true);
 				return;
 			}
 			if (ToneOn())
@@ -815,7 +819,7 @@ internal class Setup : Form
 				RefreshTone(done);
 				return;
 			}
-			Finish(done, false);
+			Finish(done, true);
 		}
 		catch (Exception ex)
 		{
