@@ -810,7 +810,7 @@ internal class Setup : Form
 			}
 			back = Desk.Btn(this, "上一步", 24, 473, 117);
 			back.Click += (s, e) => Page(1);
-			next = Desk.Btn(this, "安裝", 315, 473, 153);
+			next = Desk.Btn(this, "下一步", 315, 473, 153);
 			next.Click += (s, e) => Install();
 			break;
 		}

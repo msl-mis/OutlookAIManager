@@ -77,6 +77,8 @@ internal static class Desk
 	public static void Style(Form f, string title, int height)
 	{
 		f.Text = title;
+		// 視窗與工作列圖示：和程式一樣的信封（取自本 exe 的圖示）。
+		try { f.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 		f.Font = new Font("Microsoft JhengHei UI", 10f);
 		f.AutoScaleMode = AutoScaleMode.Dpi;
 		f.ClientSize = new Size(500, height);

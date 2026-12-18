@@ -276,6 +276,7 @@ internal class Remove
 	{
 		Form f = new Form();
 		f.Text = "解除安裝 Outlook AI 秘書";
+		try { f.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 		f.Font = new System.Drawing.Font("Microsoft JhengHei UI", 10);
 		f.FormBorderStyle = FormBorderStyle.FixedDialog;
 		f.MaximizeBox = false; f.MinimizeBox = false;
