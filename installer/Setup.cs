@@ -916,7 +916,7 @@ internal class Setup : Form
 	public const string ExeName = "OutlookAISecretary.exe";
 	public const string OldExeName = "RUN_5.exe";
 	// 新位置 ← 1.3.3 以前的位置
-	public static readonly string[][] Layout = {
+	public static readonly string[][] OldLayout = {
 		new string[] { "app\\engine", "phase2b" }, new string[] { "app\\habits", "phase3" }, new string[] { "app\\decide", "phase4" },
 		new string[] { "app\\core", "phase5" }, new string[] { "app\\rfq", "phase6a" }, new string[] { "app\\attachments", "phase6b" },
 		new string[] { "app\\ocr", "phase6c" }, new string[] { "app\\jobs", "phase6d" }, new string[] { "app\\drafts", "phase6e" },
@@ -949,7 +949,7 @@ internal class Setup : Form
 	{
 		string p = Path.Combine(root, rel);
 		if (File.Exists(p) || Directory.Exists(p)) return p;
-		foreach (string[] m in Layout)
+		foreach (string[] m in OldLayout)
 		{
 			if (rel.Equals(m[0], StringComparison.OrdinalIgnoreCase) || rel.StartsWith(m[0] + "\\", StringComparison.OrdinalIgnoreCase))
 			{
@@ -963,7 +963,7 @@ internal class Setup : Form
 	// 舊版資料搬到新位置：phase 資料夾裡的個人資料移到 app\<功能>，舊的程式檔與舊主程式不留。
 	public static void Migrate(string root)
 	{
-		foreach (string[] m in Layout)
+		foreach (string[] m in OldLayout)
 		{
 			string from = Path.Combine(root, m[1]);
 			if (!Directory.Exists(from)) continue;
