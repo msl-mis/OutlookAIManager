@@ -199,7 +199,7 @@ internal class Setup : Form
 		if (optin) settings["learning"] = true;
 		settings["caseTracking"] = optin;
 		string id = Guid.NewGuid().ToString("N");
-		string fresh = root + ".new-" + id;
+		string fresh = root + ".new-" + id.Substring(0, 8);
 		string backup = root + "-升級備份-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + id.Substring(0, 6);
 		string lockPath = Path.Combine(root, "phase3\\session.lock");
 		List<string[]> moved = new List<string[]>();
@@ -338,7 +338,7 @@ internal class Setup : Form
 		{
 			throw new Exception("安裝位置已存在，已保留原資料。");
 		}
-		string tmp = path + ".install-" + Guid.NewGuid().ToString("N");
+		string tmp = path + ".i-" + Guid.NewGuid().ToString("N").Substring(0, 8);
 		string prefix = Path.GetFullPath(tmp) + Path.DirectorySeparatorChar;
 		Directory.CreateDirectory(tmp);
 		using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("team.zip"))
