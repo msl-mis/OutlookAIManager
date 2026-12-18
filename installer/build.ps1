@@ -7,6 +7,7 @@ param(
 # 產生同仁版安裝檔：OutlookAI-Setup-<版本>.exe（內含 Uninstall.exe）。只用 Windows 內建的 C# 編譯器。
 # 程式檔取自這個 git 庫目前的版本（工作目錄需乾淨）。AI 加購包不包進安裝檔，請另外放在安裝檔旁的「AI加購包」。
 $ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $repo=Split-Path $PSScriptRoot -Parent
 $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $work=Join-Path $repo "work\build-$Version"
