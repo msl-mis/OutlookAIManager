@@ -1,11 +1,14 @@
 {
-  "enabled": true,
-  "server": "D:\\Claude\\LocalAI\\bin\\llama-server.exe",
-  "model": "D:\\Claude\\LocalAI\\models\\gemma-4-E4B-it-Q4_0.gguf",
+  "server": "local_ai\\bin\\llama-server.exe",
+  "model": "local_ai\\models\\gemma-4-E4B-it-Q4_0.gguf",
   "threads": 4,
   "timeoutSec": 150,
-  "poolDays": 365,
-  "poolMax": 800,
-  "signatureMarkers": ["呂佩蓉", "Peggy", "MSL 木子"],
-  "ownerName": "呂佩蓉（Peggy）"
+  "minFreeGB": 6,
+  "poolMonths": 6,
+  "poolMonthsWide": 12,
+  "poolMinExamples": 150,
+  "poolScanMax": 2000,
+  "poolKeep": 400,
+  "poolMaxRecipients": 10,
+  "packSource": ""
 }
