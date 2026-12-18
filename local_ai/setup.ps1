@@ -146,14 +146,15 @@ function Copy-AiPack($source){
         }
     }
     $t0=Get-Date
-    while($job.State -eq 'Running'){
-        $bar.Style='Marquee'
+    $bar.Style='Marquee'
+    # 工作剛建立時是 NotStarted，要等到真正結束（Completed／Failed／Stopped）才收結果。
+    while($job.State -in 'NotStarted','Running'){
         Set-Status ("正在複製並核對 AI 加購包…已 {0:N0} 秒" -f ((Get-Date)-$t0).TotalSeconds)
         Start-Sleep -Milliseconds 300
     }
     $bar.Style='Blocks'
-    Receive-Job $job -ErrorAction Stop|Out-Null
-    Remove-Job $job
+    try{Receive-Job $job -Wait -ErrorAction Stop|Out-Null}
+    finally{Remove-Job $job -Force}
 }
 
 $ok.Add_Click({
