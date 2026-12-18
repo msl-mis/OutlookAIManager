@@ -41,6 +41,12 @@ internal class Setup : Form
 				string p = k == null ? null : k.GetValue("InstallLocation") as string;
 				if (!string.IsNullOrEmpty(p) && File.Exists(Path.Combine(p, "RUN_5.exe"))) return p;
 			}
+			// 上次解除安裝時選了保留資料：裝回同一個位置，直接沿用。
+			using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Remove.KeptReg))
+			{
+				string p = k == null ? null : k.GetValue("KeptData") as string;
+				if (!string.IsNullOrEmpty(p) && File.Exists(Path.Combine(p, Remove.KeptMark))) return p;
+			}
 		}
 		catch { }
 		return null;
@@ -350,6 +356,55 @@ internal class Setup : Form
 			foreach (string[] m in moved) Directory.Move(m[0], m[1]);
 			throw;
 		}
+		// 資料都已帶到新版，舊版備份不留在電腦上。
+		try { DeleteTree(backup); } catch { }
+	}
+
+	private static void DeleteTree(string dir)
+	{
+		foreach (string f in Directory.GetFiles(dir))
+		{
+			File.SetAttributes(f, FileAttributes.Normal);
+			File.Delete(f);
+		}
+		foreach (string d in Directory.GetDirectories(dir))
+		{
+			if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) Directory.Delete(d, false);
+			else DeleteTree(d);
+		}
+		Directory.Delete(dir, false);
+	}
+
+	private bool Restoring()
+	{
+		return File.Exists(Path.Combine(target, Remove.KeptMark)) && !File.Exists(Path.Combine(target, "RUN_5.exe"));
+	}
+
+	// 沿用上次解除安裝時保留的設定和學習資料：裝好新程式，再把保留的資料帶進來。
+	public static void Restore(string root, string settings)
+	{
+		Safe(root);
+		string id = Guid.NewGuid().ToString("N");
+		string fresh = root + ".new-" + id.Substring(0, 8);
+		string old = root + ".old-" + id.Substring(0, 8);
+		Unpack(fresh, settings);
+		Keep(root, root, fresh);
+		foreach (string m in Moved)
+		{
+			string from = Path.Combine(root, m), to = Path.Combine(fresh, m);
+			if (Directory.Exists(from) && !Directory.Exists(to))
+			{
+				Safe(from);
+				Directory.CreateDirectory(Path.GetDirectoryName(to));
+				Directory.Move(from, to);
+			}
+		}
+		string mark = Path.Combine(fresh, Remove.KeptMark);
+		if (File.Exists(mark)) File.Delete(mark);
+		Directory.Move(root, old);
+		Directory.Move(fresh, root);
+		try { DeleteTree(old); } catch { }
+		try { Registry.CurrentUser.DeleteSubKeyTree(Remove.KeptReg, false); } catch { }
 	}
 
 	// ---------- AI 語氣回信（選用） ----------
@@ -691,7 +746,7 @@ internal class Setup : Form
 			Desk.Text(this, Features, 76, 124, false);
 			Desk.Text(this, "限 Windows x64 及已登入的 Classic Outlook。僅安裝於目前使用者帳戶，無需管理員權限。", 208, 62, false);
 			Desk.Text(this, "讀取預設信箱的新信與附件，在本機分析並建立草稿。請遵守公司規定，核對收件人及附件後自行寄出。", 275, 68, false);
-			where = Desk.Text(this, "安裝位置\n" + target, 348, 63, false);
+			where = Desk.Text(this, "安裝位置\n" + target + (Restoring() ? "\n（沿用上次保留的設定和學習資料）" : ""), 348, 63, false);
 			where.Width = 340;
 			Button change = Desk.Btn(this, "變更位置…", 372, 352, 106);
 			change.Click += (s, e) => PickTarget();
@@ -767,7 +822,8 @@ internal class Setup : Form
 			MessageBox.Show("未偵測到傳統版 Outlook。請先確認 Classic Outlook 已安裝，再重新執行。");
 			return;
 		}
-		if (Directory.Exists(target))
+		bool restore = Restoring();
+		if (Directory.Exists(target) && !restore)
 		{
 			MessageBox.Show("安裝位置已存在，不會覆蓋現有設定。請按「變更位置…」換一個位置。");
 			return;
@@ -789,7 +845,8 @@ internal class Setup : Form
 		bool wantAi = ai.Checked && ai.Enabled && pack != null;
 		try
 		{
-			await Task.Run(() => Unpack(target, cfg));
+			if (restore) await Task.Run(() => Restore(target, cfg));
+			else await Task.Run(() => Unpack(target, cfg));
 			Register();
 			next.Text = "核對信箱中…";
 			string notes = await CheckFolder();
