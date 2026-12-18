@@ -441,6 +441,40 @@ internal class Setup : Form
 		return Directory.Exists(models) && Directory.GetFiles(models, "*.gguf").Length > 0;
 	}
 
+	[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+	private static extern bool IsProcessorFeaturePresent(int feature);
+
+	private bool hwDefaulted;
+
+	// 本地 AI 模型的硬體檢查：回傳 { 結果(ok/slow/no), 硬體資訊, 判斷說明 }。
+	// AI 在 CPU 上執行（不用顯示卡）：需要 AVX 指令（建議 AVX2）、記憶體至少 8 GB（建議 16 GB）、磁碟約 6 GB。
+	private string[] Hardware(double ram)
+	{
+		string cpu = "";
+		try
+		{
+			using (RegistryKey k = Registry.LocalMachine.OpenSubKey("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"))
+				cpu = ((k == null ? "" : k.GetValue("ProcessorNameString") as string) ?? "").Trim();
+		}
+		catch { }
+		int threads = Environment.ProcessorCount;
+		bool avx = IsProcessorFeaturePresent(39), avx2 = IsProcessorFeaturePresent(40);
+		double free = 0;
+		try { free = Math.Round(new DriveInfo(Path.GetPathRoot(target)).AvailableFreeSpace / 1073741824.0, 1); } catch { }
+		string info = "硬體檢查\n處理器：" + (cpu.Length > 0 ? cpu : "未知") + "（" + threads + " 執行緒，" + (avx2 ? "支援 AVX2" : avx ? "只支援 AVX，不支援 AVX2" : "不支援 AVX") + "）\n"
+			+ "記憶體：" + ram + " GB　　安裝磁碟剩餘：" + free + " GB（需要約 6 GB）";
+		List<string> no = new List<string>(), slow = new List<string>();
+		if (!avx) no.Add("處理器不支援 AVX 指令，AI 模型無法在這台電腦執行");
+		if (ram < 7.5) no.Add("記憶體不到 8 GB，載入 AI 模型後電腦會很吃力");
+		if (free > 0 && free < 6) no.Add("磁碟剩餘空間不足 6 GB");
+		if (no.Count > 0) return new string[] { "no", info, "判斷：不適合安裝本地 AI 模型。" + string.Join("；", no.ToArray()) + "。\n秘書其他功能照常使用，回覆草稿用原本的範本。" };
+		if (!avx2) slow.Add("處理器不支援 AVX2");
+		if (ram < 15.5) slow.Add("記憶體低於建議的 16 GB");
+		if (threads < 6) slow.Add("處理器執行緒少於 6");
+		if (slow.Count > 0) return new string[] { "slow", info, "判斷：可以安裝，但會比較慢（" + string.Join("、", slow.ToArray()) + "）。\n每封回信約 40 秒到 2 分鐘；AI 寫信時 Outlook 和 Excel 偶爾會變慢，記憶體不夠時會自動改用範本草稿。仍要安裝請勾選上面的選項。" };
+		return new string[] { "ok", info, "判斷：適合安裝。每封回信約 20 到 40 秒，AI 在背景寫，不影響你操作。" };
+	}
+
 	private static double RamGB()
 	{
 		return Math.Round(new Microsoft.VisualBasic.Devices.ComputerInfo().TotalPhysicalMemory / 1073741824.0, 1);
@@ -800,12 +834,16 @@ internal class Setup : Form
 			}
 			else
 			{
-				ai.Enabled = true;
-				Desk.Text(this, "已找到 AI 模型：\n" + pack + "\n安裝好程式後，下一步就在這個視窗設定：由你勾選同意、核對名字與簽名後，才會讀取寄件備份（最近 6 個月、最多 2,000 封）。", 200, 110, false);
-				if (ram < 15.5)
+				Desk.Text(this, "已找到 AI 模型：" + pack, 198, 44, false);
+				string[] hw = Hardware(ram);
+				Desk.Text(this, hw[1], 246, 92, false);
+				Label v = Desk.Text(this, hw[2], 342, 120, false);
+				v.ForeColor = hw[0] == "ok" ? System.Drawing.Color.DarkGreen : hw[0] == "slow" ? System.Drawing.Color.DarkOrange : System.Drawing.Color.DarkRed;
+				if (hw[0] == "no") { ai.Checked = false; ai.Enabled = false; }
+				else
 				{
-					Label w = Desk.Text(this, "這台電腦記憶體 " + ram + " GB，低於建議的 16 GB。仍可自行選擇啟用，但每封回信可能要 30 秒以上，AI 寫信時 Outlook 和 Excel 偶爾會變慢；記憶體不夠時會自動改用範本草稿。", 318, 90, false);
-					w.ForeColor = System.Drawing.Color.DarkRed;
+					ai.Enabled = true;
+					if (!hwDefaulted) { ai.Checked = hw[0] == "ok"; hwDefaulted = true; }
 				}
 			}
 			back = Desk.Btn(this, "上一步", 24, 473, 117);
