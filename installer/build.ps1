@@ -82,7 +82,7 @@ internal static class Ver
         "/resource:$zip,team.zip" "/resource:$work\Uninstall.exe,remove" "/resource:$(Join-Path $repo 'FolderInit.ps1'),folder" "/resource:$guide,guide" `
         (Join-Path $PSScriptRoot 'Setup.cs') (Join-Path $PSScriptRoot 'Desk.cs') (Join-Path $work 'Ver.cs')
     if($LASTEXITCODE){throw '安裝檔編譯失敗'}
-    Copy-Item (Join-Path $repo "$Version版更新說明.txt") $Out -Force
+    Copy-Item (Join-Path $repo "${Version}版更新說明.txt") $Out -Force
     "完成：$exe（$([math]::Round((Get-Item $exe).Length/1MB)) MB）"
     "start.ps1 $start"
 }finally{Pop-Location}
