@@ -21,7 +21,8 @@ internal static class Desk
 
 	public static bool Auto(string exe, bool? value)
 	{
-		using RegistryKey registryKey = Registry.CurrentUser.CreateSubKey(Key);
+		using (RegistryKey registryKey = Registry.CurrentUser.CreateSubKey(Key))
+		{
 		string text = registryKey.GetValue(Name) as string;
 		bool flag = string.Equals(text, Command(exe), StringComparison.OrdinalIgnoreCase);
 		bool? flag2 = value;
@@ -41,6 +42,7 @@ internal static class Desk
 			return false;
 		}
 		return flag;
+		}
 	}
 
 	public static void Link(string dir, string exe)

@@ -50,8 +50,10 @@ internal class Tray : ApplicationContext
 
 	private static Icon Mail()
 	{
-		using Bitmap bitmap = new Bitmap(32, 32);
-		using Graphics graphics = Graphics.FromImage(bitmap);
+		using (Bitmap bitmap = new Bitmap(32, 32))
+		{
+		using (Graphics graphics = Graphics.FromImage(bitmap))
+		{
 		graphics.Clear(Color.Transparent);
 		graphics.FillEllipse(Brushes.Teal, 0, 0, 32, 32);
 		graphics.FillRectangle(Brushes.White, 5, 9, 22, 15);
@@ -72,6 +74,8 @@ internal class Tray : ApplicationContext
 		finally
 		{
 			DestroyIcon(hicon);
+		}
+		}
 		}
 	}
 
@@ -404,8 +408,10 @@ internal class Tray : ApplicationContext
 	{
 		Application.EnableVisualStyles();
 		Application.SetCompatibleTextRenderingDefault(defaultValue: false);
-		using Mutex mutex = new Mutex(initiallyOwned: false, "Local\\OutlookAIManager.Tray5");
-		using EventWaitHandle eventWaitHandle = new EventWaitHandle(initialState: false, EventResetMode.AutoReset, "Local\\OutlookAIManager.Show5");
+		using (Mutex mutex = new Mutex(initiallyOwned: false, "Local\\OutlookAIManager.Tray5"))
+		{
+		using (EventWaitHandle eventWaitHandle = new EventWaitHandle(initialState: false, EventResetMode.AutoReset, "Local\\OutlookAIManager.Show5"))
+		{
 		try
 		{
 			if (!mutex.WaitOne(0))
@@ -424,6 +430,8 @@ internal class Tray : ApplicationContext
 		finally
 		{
 			mutex.ReleaseMutex();
+		}
+		}
 		}
 	}
 }
