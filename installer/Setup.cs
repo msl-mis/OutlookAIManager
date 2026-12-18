@@ -390,6 +390,12 @@ internal class Setup : Form
 			}
 			await Task.Run(() => Upgrade(target, enabled));
 			Register();
+			// 升級時補上既有捷徑的圖示（只改已存在的，不新建桌面捷徑）
+			foreach (Environment.SpecialFolder sf in new Environment.SpecialFolder[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory })
+			{
+				string dir = Environment.GetFolderPath(sf);
+				if (File.Exists(Path.Combine(dir, "Outlook AI 秘書 RUN_5.lnk"))) { try { Desk.Link(dir, AppPath()); } catch { } }
+			}
 			string notes = await CheckFolder();
 			if (pack != null || PackInstalled()) notes += AiLink();
 			MessageBox.Show("已更新至 " + Ver.Version + "，保留帳戶與紀錄。" + notes + "\n請用原捷徑開啟 RUN_5。");

@@ -42,7 +42,8 @@ internal static class Desk
 
 	public static void Link(string dir, string exe)
 	{
-		Link(dir, exe, "Outlook AI 秘書 RUN_5.lnk", null);
+		// 圖示明確指到安裝資料夾裡的 secretary.ico，不靠 RUN_5.exe 內嵌圖示（舊版 RUN_5 沒有，重開機後會變成空白圖示）。
+		Link(dir, exe, "Outlook AI 秘書 RUN_5.lnk", Path.Combine(Path.GetDirectoryName(exe), "assets\\icons\\secretary.ico"));
 	}
 
 	public static void Link(string dir, string target, string name, string icon)
@@ -50,7 +51,17 @@ internal static class Desk
 		Type t = Type.GetTypeFromProgID("WScript.Shell", true);
 		dynamic shell = Activator.CreateInstance(t);
 		string text = Path.Combine(dir, name);
-		if (!File.Exists(text))
+		// 已有同名捷徑且指向同一個程式時，只補上圖示；指向別處的捷徑不動。
+		if (File.Exists(text))
+		{
+			dynamic old = shell.CreateShortcut(text);
+			if (string.Equals((string)old.TargetPath, target, StringComparison.OrdinalIgnoreCase) && icon != null && File.Exists(icon))
+			{
+				old.IconLocation = icon;
+				old.Save();
+			}
+		}
+		else
 		{
 			dynamic lnk = shell.CreateShortcut(text);
 			lnk.TargetPath = target;
