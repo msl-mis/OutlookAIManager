@@ -555,7 +555,7 @@ internal class Setup : Form
 	{
 		busy = true;
 		Controls.Clear();
-		Desk.Text(this, "4 / 4   AI 語氣回信設定", 20, 45, true);
+		Desk.Text(this, updating ? "AI 語氣回信設定" : "4 / 4   AI 語氣回信設定", 20, 45, true);
 		Label wait = Desk.Text(this, "程式已經裝好了。正在讀取 Outlook，準備 AI 語氣回信設定，請稍候…", 74, 60, false);
 		string res = await Task.Run(() => RunTone("-Probe", null));
 		Controls.Remove(wait);
@@ -665,43 +665,74 @@ internal class Setup : Form
 
 	// -------------------------------------------
 
-	private async void Repair()
+	// 已安裝時的更新畫面（同一個視窗，不另跳視窗）：選項、更新進度、AI 語氣設定、完成頁都在這裡。
+	private bool updating;
+
+	private void UpdatePage(string error)
 	{
-		busy = true;
+		updating = true;
+		Controls.Clear();
+		Desk.Text(this, "更新 Outlook AI 秘書", 20, 45, true);
+		Desk.Text(this, "這台電腦已經安裝 Outlook AI 秘書：\n" + target + "\n\n更新到版本 " + Ver.Version + "。帳戶、設定、紀錄和學習資料都會保留。\n更新前請先在通知區域的信封圖示按右鍵，選「結束 Outlook AI 秘書」。", 74, 120, false);
+		bool tracking0 = false;
 		try
 		{
-			Controls.Clear();
-			Desk.Text(this, "更新 Outlook AI 秘書", 32, 55, true);
-			Desk.Text(this, "正在核對程式與 Outlook 資料夾，請稍候。", 105, 80, false);
-			bool enabled = MessageBox.Show("要啟用案件追蹤、提醒及主管早報嗎？啟用後會比對本人寄件、在本機學習，並建立 AI秘書早報。選否仍保留原寄件學習設定。", "Outlook AI 秘書 · 選用功能", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
-			string pack = FindPack();
-			bool hasAi = File.Exists(Path.Combine(target, "local_ai\\tone\\user.json"));
-			bool wantAi = false;
-			if (!hasAi && (pack != null || PackInstalled()))
-			{
-				wantAi = MessageBox.Show("要設定 AI 語氣回信嗎？\n\nAI 會用你自己寄出的信學你的語氣，把一般回覆草稿改寫得像你寫的。全部在本機執行，不上傳。\n選是，更新完成後的下一步就是設定，由你勾選同意後才會讀取寄件備份。", "Outlook AI 秘書 · AI 語氣回信（選用）", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) == DialogResult.Yes;
-			}
+			Dictionary<string, object> st = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(target, "phase5\\settings.json")));
+			tracking0 = st.ContainsKey("caseTracking") && object.Equals(st["caseTracking"], true);
+		}
+		catch { }
+		CheckBox track = Desk.Choice(this, "啟用案件追蹤、提醒及主管早報（比對本人寄件、在本機學習）", 204, tracking0);
+		Controls.Add(track);
+		string pack = FindPack();
+		bool hasAi = File.Exists(Path.Combine(target, "local_ai\\tone\\user.json"));
+		CheckBox setAi = null;
+		if (!hasAi && (pack != null || PackInstalled()))
+		{
+			string[] hw = Hardware(RamGB());
+			setAi = Desk.Choice(this, "更新後設定 AI 語氣回信", 240, hw[0] == "ok");
+			Controls.Add(setAi);
+			if (hw[0] == "no") setAi.Enabled = false;
+			Label v = Desk.Text(this, hw[2], 272, 80, false);
+			v.ForeColor = hw[0] == "ok" ? System.Drawing.Color.DarkGreen : hw[0] == "slow" ? System.Drawing.Color.DarkOrange : System.Drawing.Color.DarkRed;
+		}
+		if (error != null)
+		{
+			Label e = Desk.Text(this, "未能完成更新：" + error, 360, 90, false);
+			e.ForeColor = System.Drawing.Color.DarkRed;
+		}
+		back = Desk.Btn(this, "不更新，開啟秘書", 24, 473, 190);
+		back.Click += (s, e) => { try { Process.Start(AppPath()); } catch { } Close(); };
+		next = Desk.Btn(this, error == null ? "更新" : "重試", 315, 473, 153);
+		next.Click += (s, e) => Repair(track.Checked, setAi != null && setAi.Checked && setAi.Enabled, pack);
+	}
+
+	private async void Repair(bool enabled, bool wantAi, string pack)
+	{
+		busy = true;
+		foreach (Control c in Controls) c.Enabled = false;
+		next.Text = "更新中…";
+		try
+		{
 			await Task.Run(() => Upgrade(target, enabled));
 			Register();
 			RenameLinks();
+			next.Text = "核對信箱中…";
 			string notes = await CheckFolder();
 			if (pack != null || PackInstalled()) notes += AiLink();
 			RememberPack(pack);
-			string done = "Outlook AI 秘書已更新，帳戶與紀錄都保留。" + notes + "\n請從桌面或開始功能表的「Outlook AI 秘書」開啟。";
+			string done = "Outlook AI 秘書已更新到版本 " + Ver.Version + "，帳戶與紀錄都保留。" + notes + "\n請從桌面或開始功能表的「Outlook AI 秘書」開啟。";
 			if (wantAi)
 			{
 				AiPage(pack, done, false);
 				return;
 			}
 			Finish(done, false);
-			return;
 		}
 		catch (Exception ex)
 		{
-			MessageBox.Show("未能完成更新。\n" + ex.Message);
+			busy = false;
+			UpdatePage(ex.Message);
 		}
-		busy = false;
-		Close();
 	}
 
 	private static string B(bool b)
@@ -950,16 +981,8 @@ internal class Setup : Form
 		Setup f = new Setup();
 		if (File.Exists(f.AppPath()))
 		{
-			DialogResult r = MessageBox.Show("已安裝 Outlook AI 秘書。請先在通知區域的信封圖示按右鍵結束秘書。\n\n是：更新到最新版（" + Ver.Version + "），保留資料並備份舊版。\n否：直接開啟秘書。\n取消：離開。", "Outlook AI 秘書", MessageBoxButtons.YesNoCancel);
-			if (r == DialogResult.Yes)
-			{
-				f.Shown += (s, e) => f.Repair();
-				Application.Run(f);
-			}
-			else if (r == DialogResult.No)
-			{
-				Process.Start(f.AppPath());
-			}
+			f.UpdatePage(null);
+			Application.Run(f);
 		}
 		else
 		{

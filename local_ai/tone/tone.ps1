@@ -63,21 +63,63 @@ function Save-TonePool($data){
     [IO.File]::WriteAllBytes("$($script:tonePool).tmp",$enc)
     [IO.File]::Move("$($script:tonePool).tmp",$script:tonePool,$true)
 }
-# Reads Sent Items newest first. A full build stops at poolKeep examples, poolScanMax mails,
+# 本人寄出的信：寄件備份，加上被規則或手動搬到其他資料夾的（收件匣、自建資料夾…）。
+# 不看刪除的郵件、草稿、寄件匣、垃圾郵件、同步問題與 AI秘書 資料夾。回傳依寄出時間由新到舊的 EntryID。
+function Get-ToneSentIds([datetime]$since){
+    $ns=$sent.Session
+    $me=@(Get-ToneOwn)
+    try{$dn=[string]$ns.CurrentUser.AddressEntry.Address;if($dn){$me+=$dn.ToLowerInvariant()}}catch{}
+    $skip=@{}
+    foreach($n in 3,4,16,19,20,21,23){try{$skip[$ns.GetDefaultFolder($n).EntryID]=1}catch{}}
+    $when="[SentOn] >= '"+$since.ToString('yyyy/MM/dd HH:mm')+"'"
+    $rows=[Collections.Generic.List[object]]::new()
+    $seen=@{}
+    $stack=[Collections.Generic.Stack[object]]::new()
+    $stack.Push($sent.Store.GetRootFolder())
+    $stack.Push($sent)
+    $done=@{}
+    while($stack.Count){
+        $f=$stack.Pop()
+        try{
+            if($skip.ContainsKey($f.EntryID) -or $f.Name -like 'AI秘書*' -or $done.ContainsKey($f.EntryID)){continue}
+            $done[$f.EntryID]=1
+            foreach($c in $f.Folders){$stack.Push($c)}
+            if($f.DefaultItemType -ne 0){continue}
+            $isSent=$f.EntryID -eq $sent.EntryID
+            $t=$f.GetTable($when)
+            $t.Columns.RemoveAll();$null=$t.Columns.Add('EntryID');$null=$t.Columns.Add('SentOn');$null=$t.Columns.Add('SenderEmailAddress');$null=$t.Columns.Add('MessageClass');$null=$t.Columns.Add('Subject')
+            while(!$t.EndOfTable){
+                $row=$t.GetNextRow()
+                if([string]$row.Item('MessageClass') -ne 'IPM.Note'){continue}
+                if(!$isSent -and ([string]$row.Item('SenderEmailAddress')).ToLowerInvariant() -notin $me){continue}
+                # 同一封信可能同時在寄件備份與副本給自己的收件匣：主旨＋寄出時間相同只算一次，以寄件備份優先
+                $time=[datetime]$row.Item('SentOn')
+                $key=[string]$row.Item('Subject')+'|'+$time.ToString('s')
+                if($seen.ContainsKey($key)){continue}
+                $seen[$key]=1
+                $rows.Add([pscustomobject]@{id=[string]$row.Item('EntryID');time=$time;sent=$isSent})
+            }
+        }catch{}
+    }
+    return @($rows|Sort-Object time -Descending|ForEach-Object id)
+}
+# Reads the owner's sent mail newest first. A full build stops at poolKeep examples, poolScanMax mails,
 # or at the poolMonths boundary once poolMinExamples are kept (otherwise it widens to poolMonthsWide).
 function Read-ToneSent($cfg,[datetime]$since,$keep,[switch]$Full,[scriptblock]$Progress){
     $now=Get-Date
     $narrow=$now.AddMonths(-[int]$cfg.poolMonths)
     $job=@{keep=@($keep);cap=[int]$cfg.poolKeep;cutoff=$now.AddMonths(-[int]$cfg.poolMonthsWide).ToString('s');rows=@()}
     $own=Get-ToneOwn
-    $list=$sent.Items.Restrict("[SentOn] >= '"+$since.ToString('yyyy/MM/dd HH:mm')+"'")
-    $list.Sort('[SentOn]',$true)
+    $ids=Get-ToneSentIds $since
+    $ns=$sent.Session
     $batch=[Collections.Generic.List[object]]::new()
     $read=0
-    foreach($m in $list){
+    foreach($id in $ids){
         if($read -ge [int]$cfg.poolScanMax){break}
         $read++
         try{
+            $m=$ns.GetItemFromID($id,$sent.StoreID)
+            if(!$m.Sent){continue}
             if($Full -and $m.SentOn -lt $narrow -and ($job.keep.Count+$batch.Count) -ge [int]$cfg.poolMinExamples){
                 if($batch.Count){$job.rows=$batch.ToArray();$job.keep=@(Invoke-TonePython 'pool' $job);$batch.Clear()}
                 if($job.keep.Count -ge [int]$cfg.poolMinExamples){break}
