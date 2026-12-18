@@ -36,6 +36,13 @@ function Initialize-Destination($ctx){
         $folder=Resolve-AiDestination
         $verified=$ctx.GetFolderFromID($folder.EntryID,$inbox.StoreID)
         if(!$verified.EntryID -or $verified.EntryID -ne $state.aiDraftFolder -or $verified.StoreID -ne $inbox.StoreID -or $verified.Name -cne 'AI秘書' -or $verified.DefaultItemType -ne 0){return 14}
+        if($settings.caseTracking -and $settings.learning){
+            $aiDrafts=$folder
+            . (Join-Path $base 'phase7f\morning.ps1')
+            $brief=Resolve-BriefFolder
+            if(!$brief.EntryID){return 14}
+            Save-Progress
+        }
         return 0
     }catch{if($_.Exception.Message -eq 'ambiguous'){return 13};return 14}
 }

@@ -1,4 +1,4 @@
-PowerShell 7.7.1 and .NET: see runtime/pwsh/LICENSE.txt and ThirdPartyNotices.txt.
+﻿PowerShell 7.7.1 and .NET: see runtime/pwsh/LICENSE.txt and ThirdPartyNotices.txt.
 Python 3.13.17: see runtime/python/LICENSE.txt.
 Pillow, pypdf and pypdfium2: licenses in runtime/python/Lib/site-packages, under the relevant distribution.
 ACadSharp 3.8.67 (MIT) Copyright (c) 2026 Albert Domenech

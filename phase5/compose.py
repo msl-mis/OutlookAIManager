@@ -86,4 +86,10 @@ if __name__=='__main__':
             from phase6f.history import context
             plan['history']=context(item['address'],item['subject'],item.get('thread'),item['time'])
         except Exception:plan['historyError']=True
+    if '--needs7c' in sys.argv and (plan.get('drafts') or plan.get('smart')):
+        try:
+            from phase7c.extract import extract
+            plan['needs7c']=extract(item)
+        except Exception:
+            plan['needs7c']={'flags':['需求解析待確認'],'rows':[]}
     print(json.dumps(plan,ensure_ascii=True))

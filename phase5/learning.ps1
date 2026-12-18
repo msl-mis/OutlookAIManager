@@ -20,7 +20,7 @@ function Record-SentDifference($op,$mail){
             $op.comparison=@{status='非一般郵件，略過'};return
         }
         $changed=$false
-        if($op.kind -eq 'reply'){
+        if($op.kind -in @('reply','final')){
             $to=@()
             for($j=1;$j -le $mail.Recipients.Count;$j++){
                 $person=$mail.Recipients.Item($j)

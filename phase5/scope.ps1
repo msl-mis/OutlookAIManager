@@ -1,5 +1,6 @@
 ﻿# One delivery store, mail folders only. Do not follow shortcuts into other stores.
 function Test-ExcludedName([string]$name){
+    if($name.Trim() -eq 'AI秘書早報'){return $true}
     return ($name.Trim() -match '^(?:寄件備份|寄件匣|寄件箱|已寄件|已寄出(?:郵件)?|已發送(?:郵件)?|已传送邮件|已发送邮件|草稿匣?|草稿箱|垃圾(?:電子)?郵件|垃圾邮件|垃圾桶|刪除的郵件|已刪除(?:的郵件|郵件)?|已删除邮件|已刪除的項目|待寄郵件|同步處理問題|同步問題|衝突|本機失敗|伺服器失敗|交談記錄|搜尋資料夾|搜索文件夹|RSS ?(?:摘要|訂閱|訂閱源)|Sent(?: Items| Mail| Messages)?|Outbox|Drafts?|Deleted(?: Items| Messages)?|Trash|Spam|Junk(?: E-?mail| Mail)?|Sync Issues|Conflicts|Local Failures|Server Failures|Search Folders|Conversation History|RSS Feeds|Recoverable Items|Quick Step Settings|Yammer Root|Scheduled|PersonMetadata|Social Activity Notifications|Audits|Deletions|Purges)$|(?:封存|歸檔歷史|歷史備份|存档|(?:^|[\s_\-])archives?(?:$|[\s_\-0-9]))')
 }
 function Add-MailBranch($node,$tree){

@@ -97,7 +97,7 @@ QUESTION={
 'Y':('預估年用量','the estimated annual demand'),
 'B':('每批採購數量','the expected quantity per order'),
 'Q':('希望採用的報價數量級距','the quantities to quote separately')}
-TECH=('產品線索','品號','圖號','版本','USB 版本','接頭或介面','線長候選','尺寸候選','線規','材料','顏色線索','電氣規格線索','屏蔽','認證或環境規格','包裝線索','端子或接頭')
+TECH=('HDMI 版本','DP 版本','LAN 等級','產品線索','品號','圖號','版本','USB 版本','接頭或介面','線長候選','尺寸候選','線規','材料','顏色線索','電氣規格線索','屏蔽','認證或環境規格','包裝線索','端子或接頭')
 BUS=('詢價數量','數量（用途待確認）','每批數量','年用量','月用量','最低訂購量','樣品需求','樣品數量','要求交期','回覆期限線索')
 def clean(s):
     return re.sub(r'[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]',' ',str(s))[:90].strip()
@@ -179,7 +179,7 @@ def customer(job,candidates,alerts,priority):
     return '\n\n'.join([tr('您好，','Hello,'),intro,middle,tr('感謝。' if meta.get('gratitude') else '謝謝。','Thanks.' if meta.get('thanks') else 'Thank you.')])
 
 PDF_PAGE=re.compile(r'^(6C OCR )?PDF 第 (\d+) 頁')
-PDF_LABELS={
+PDF_LABELS={'HDMI 版本':'HDMI 版本','DP 版本':'DP 版本','LAN 等級':'LAN 等級',
     '圖號':'圖號','版本':'版本','品號':'料號','產品線索':'產品類別','USB 版本':'USB 版本',
     '接頭或介面':'接頭／介面','端子或接頭':'端子／接頭','線規':'線規','材料':'材料','屏蔽':'屏蔽',
     '線長候選':'線長候選（請核對量測起訖）','尺寸候選':'尺寸（位置待確認，勿直接當成線長）',
@@ -219,6 +219,8 @@ def pdf_brief(job):
 
 def engineering(job,candidates,alerts,priority):
     meta=job['smart']
+    if meta.get('engineering6i'):
+        return meta['engineering6i']
     body=['工程同仁好，','客戶詢價，麻煩協助評估製作可行性及報價所需資料。']
     if meta.get('assigned'):
         body[1]='本案需要報價，請協助核對下方需求，評估製作可行性。資料不足時請先列出待補項目。'

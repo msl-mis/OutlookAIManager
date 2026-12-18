@@ -15,14 +15,33 @@ $cfg.ReadSummaryInfo=$false
 try{$doc=[ACadSharp.IO.DwgReader]::Read($stream,$cfg,$null)}finally{$stream.Dispose()}
 $rows=[Collections.Generic.List[object]]::new()
 $visited=[Collections.Generic.HashSet[uint64]]::new()
+$script:shapes=@{}
 $script:n=0
 $script:cut=$false
 function Read-Space($block,$depth){
     if(!$block -or !$visited.Add($block.Handle)){return}
     if($depth -gt 8 -or $block.IsUnloaded -or $block.Source -or ([int]$block.Flags -band 12)){$script:cut=$true;return}
+    # Compare named block definitions only. Never link external references or infer a part from proximity.
+    $role=switch -Regex ([string]$block.Name){
+        '彈片|弹片|leaf[ _-]*spring|spring[ _-]*(?:contact|tab|finger|plate)' {'彈片';break}
+        '外殼|外壳|housing|shell' {'外殼';break}
+        '接頭|连接器|connector' {'接頭';break}
+        '模具|mould|mold' {'模具';break}
+    }
+    $segments=[Collections.Generic.List[string]]::new()
     foreach($e in $block.Entities){
         if((++$script:n) -gt 50000 -or $rows.Count -ge 1500){$script:cut=$true;return}
         if($e.IsInvisible -or !$e.Layer.IsOn -or ([int]$e.Layer.Flags -band 1)){continue}
+        if($role -and $segments.Count -lt 256){
+            try{
+                if($e.GetType().Name -eq 'Line'){
+                    $v=$e.EndPoint-$e.StartPoint
+                    $segments.Add(('L{0:F5},{1:F5},{2:F5}' -f [Math]::Abs($v.X),[Math]::Abs($v.Y),[Math]::Abs($v.Z)))
+                }elseif($e.GetType().Name -in 'Circle','Arc'){
+                    $segments.Add(('{0}{1:F5}' -f $e.GetType().Name,$e.Radius))
+                }
+            }catch{$script:cut=$true}
+        }
         $val=''
         $kind='文字'
         if($e -is [ACadSharp.Entities.Insert]){
@@ -59,6 +78,12 @@ function Read-Space($block,$depth){
         if($val -and $val.Length -le 500){$rows.Add(@{h=$e.Handle.ToString('X');k=$kind;v=$val})}
         elseif($val){$script:cut=$true}
     }
+    if($role -and $segments.Count -gt 0 -and $segments.Count -lt 256){
+        $segments.Sort([StringComparer]::Ordinal)
+        $key=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($segments -join '|'))))
+        if(!$script:shapes[$role]){$script:shapes[$role]=@()}
+        if($script:shapes[$role].Count -lt 32){$script:shapes[$role]+=$key}
+    }
 }
 foreach($b in $doc.BlockRecords){if($b.Name -match '^\*(Model_Space|Paper_Space\d*)$'){Read-Space $b 0}}
-[IO.File]::WriteAllText([IO.Path]::ChangeExtension($Path,'cad'),(@{rows=$rows.ToArray();partial=$script:cut}|ConvertTo-Json -Compress -Depth 5))
+[IO.File]::WriteAllText([IO.Path]::ChangeExtension($Path,'cad'),(@{rows=$rows.ToArray();partial=$script:cut;shapes=$script:shapes}|ConvertTo-Json -Compress -Depth 5))

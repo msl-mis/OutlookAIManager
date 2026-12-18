@@ -58,6 +58,7 @@ function Add-TechSummary($plan,$mail,$entry){
     $count=0
     $hits=0
     $values=[Collections.Generic.List[object]]::new()
+    $drawings=[ordered]@{}
     $cad=[ordered]@{}
     $deep=[Collections.Generic.List[object]]::new()
     $deepPartial=$false
@@ -80,7 +81,7 @@ function Add-TechSummary($plan,$mail,$entry){
             if($ext -in '.png','.jpeg','.jpg','.tif','.tiff','.bmp','.webp' -and $name -match '^(logo|signature|outlook-)'){continue}
             $lines.Add('')
             $lines.Add("附件 $i ｜ $name")
-            if($ext -eq '.dwg'){$cad["a$i"]="附件 $i　DWG 尚無可核實的文字，請核對原圖。"}
+            if($ext -eq '.dwg'){$drawings["a$i"]=@{i=$i;facts=@();ok=$false};$cad["a$i"]="附件 $i　DWG 尚無可核實的文字，請核對原圖。"}
             if($ext -notin '.dwg','.pdf','.docx','.xlsx','.png','.jpeg','.jpg','.tif','.tiff','.bmp','.webp'){
                 $lines.Add('待確認 ｜ 格式未支援，請核對原件')
                 $check=$true;continue
@@ -91,6 +92,9 @@ function Add-TechSummary($plan,$mail,$entry){
             $count++
             $r=Read-TechFile $file $ext ([Math]::Min([long]12000,[long]$remaining))
             if($ext -eq '.dwg' -and $r.cadBrief){$cad["a$i"]="附件 $i　"+(Add-DrawingChecks $r.cadBrief $mail.Subject)}
+            if($ext -eq '.dwg' -and $r.cadBrief){
+                $drawings["a$i"]=@{i=$i;facts=@($r.evidence);shapes=$r.shapes;ok=[bool]($r.evidence.Count -or $r.shapes.Count)}
+            }
             foreach($fact in $r.deepRows){
                 if($deep.Count -ge 400){$deepPartial=$true;break}
                 $fact.index=$i
@@ -115,10 +119,8 @@ function Add-TechSummary($plan,$mail,$entry){
     if($cad.Count){
         $brief=(@($cad.Values|Select-Object -First 3) -join ([Environment]::NewLine+[Environment]::NewLine))
         if($cad.Count -gt 3){$brief+=[Environment]::NewLine+'其餘 DWG 請另核對原件。'}
+        $lines.Add($brief)
         if($plan.smart){$plan.smart.cadBrief=$brief}
-        foreach($op in $plan.drafts){
-            if($op.kind -eq 'forward' -and $op.team -eq '工程'){$op.text+=[Environment]::NewLine+[Environment]::NewLine+$brief}
-        }
     }
     if($deep.Count -and ($plan.smart -or $plan.drafts.Count -or $plan.rfqSummary)){
         try{
@@ -130,11 +132,32 @@ function Add-TechSummary($plan,$mail,$entry){
             if(!$review -or $review.Length -gt 2300){throw '6H limit'}
             $lines.Add($review)
             if($plan.smart){$plan.smart.review6h=$review}
-            foreach($op in $plan.drafts){
-                if($op.kind -eq 'forward' -and $op.team -eq '工程'){$op.text+=[Environment]::NewLine+[Environment]::NewLine+$review}
+            if(!$cad.Count){
+                foreach($op in $plan.drafts){
+                    if($op.kind -eq 'forward' -and $op.team -eq '工程'){$op.text+=[Environment]::NewLine+[Environment]::NewLine+$review}
+                }
             }
             $entry.review6h='待確認'
         }catch{$check=$true;$entry.review6h='解析失敗';$lines.Add('工程圖面交叉核對未完成，請核對原件。')}
+    }
+    if($drawings.Count -and ($plan.smart -or @($plan.drafts|Where-Object team -eq '工程').Count)){
+        try{
+            $OutputEncoding=[Text.UTF8Encoding]::new($false)
+            $packet=@{fields=$plan.riskFields;docs=@($drawings.Values);rows=$deep.ToArray();other=$values.ToArray()}|ConvertTo-Json -Depth 8 -Compress
+            $raw=$packet| & $python -I -B -X utf8 (Join-Path $base 'phase6i\brief.py')
+            if($LASTEXITCODE){throw '6I'}
+            $out=$raw|ConvertFrom-Json -AsHashtable
+            if(!$out.text -or $out.text.Length -gt 4500){throw '6I length'}
+            $lines.Add('6I 圖面比較，僅供本機核對')
+            foreach($detail in $out.audit){$lines.Add($detail)}
+            $entry.review6i='待確認'
+            $intro=$out.text
+        }catch{
+            $entry.review6i='解析失敗'
+            $intro='工程同仁好，請依附件原圖核對規格及各款差異，協助評估成本、模具需求、樣品及量產交期。謝謝。'
+        }
+        if($plan.smart){$plan.smart.engineering6i=$intro}
+        foreach($op in $plan.drafts){if($op.kind -eq 'forward' -and $op.team -eq '工程'){$op.text=$intro}}
     }
     if(!$lines.Count){return}
     $heading='6B 技術附件文字線索 ｜ 待確認'

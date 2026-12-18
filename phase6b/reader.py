@@ -223,6 +223,10 @@ def collect(path,notes,scan):
         if loc.startswith(('DWG 圖塊','DWG 量測')):continue
         facts=[]
         if loc.startswith('DWG '):
+            from phase6i.brief import features
+            for label,v in features(line):
+                record(label,v,loc)
+                facts.append(label+' '+v)
             for label,pat in [('接腳文字',r'\b(?:PIN|P)\s*#?\d{1,3}\b|接腳\s*\d{1,3}'),
                               ('加工註記',r'剝線|焊接|壓接|拉力|耐壓|導通|絕緣|成型|\b(?:crimp|solder|strip length|overmold|hipot)\b'),
                               ('公差文字',r'(?:±|\+/-)\s*\d+(?:\.\d+)?\s*(?:mm|cm|%)?')]:
@@ -235,6 +239,7 @@ def collect(path,notes,scan):
                 record('產品線索',name,loc)
         for k,p in (FIELDS|EXTRA).items():
             for m in re.finditer(p,line,re.I):
+                if k in ('HDMI 版本','DP 版本','LAN 等級','USB 版本') and hit(r'不是|並非|不支援|不適用|舊版|不採用|\b(?:not|obsolete|ignore|except|replace)\b',line):continue
                 if k=='品號' and not hit(r'\d',m[0]):continue
                 if k=='線長候選' and hit(r'(?:外徑|厚度|OD|pitch|diameter|Ø)\s*[:=]?\s*$',line[:m.start()]):continue
                 label='尺寸候選' if k=='線長候選' and (not hit(r'線長|長度|length',line) or hit(r'剝線|剝皮|strip(?:ping)? length|crimp height|壓接高度',line)) else k
@@ -257,6 +262,7 @@ def collect(path,notes,scan):
     if path.suffix=='.dwg':
         from phase6g.brief import summarize
         result['cadBrief']=summarize(evidence)
+        result['shapes']=json.loads(path.with_suffix('.cad').read_text('utf8')).get('shapes',{})
     return result
 
 if __name__=='__main__':

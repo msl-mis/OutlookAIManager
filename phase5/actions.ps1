@@ -58,6 +58,7 @@ function Get-Plan($mail,$key){
     $item=Get-DecisionInput $mail $row $own
     $OutputEncoding=[Text.UTF8Encoding]::new($false)
     $extra=@()
+    if($script:enable7C){$extra+=@('--needs7c')}
     if($script:enable6E){
         $extra+=@('--smart')
         $item.assignmentRouting=$true
@@ -104,12 +105,15 @@ function Get-Existing($source){
     return $false
 }
 function Create-Prepared($source,$instruction,$entry){
+    if($script:enable7F){Set-DraftPreference7F $source $instruction $entry}
     $kind=$instruction.kind
     $op=@{kind=$kind;token=[guid]::NewGuid().ToString('N');phase='preparing';started=(Get-Date).ToString('s')}
     if(!$settings.teamMode -or $settings.learning){Start-LearningRecord $op $source $instruction}
+    if($script:enable7A){$entry.caseIndexed=$false;$op.team=$instruction.team}
+    if($instruction.trigger7d){$op.trigger7d=$instruction.trigger7d}
     $entry.actions+=,$op
     Save-Progress
-    if($kind -eq 'reply'){
+    if($kind -in @('reply','final')){
         $draft=$source.Reply()
         $expectedPeople=Set-ReplyPeople $draft $source
     }elseif($kind -eq 'forward'){
@@ -132,7 +136,7 @@ function Create-Prepared($source,$instruction,$entry){
     if(!$saved -or $saved.Sent -or $saved.Parent.EntryID -ne $drafts.EntryID -or
        $saved.Subject -cne $source.Subject -or (Get-Tag $saved) -ne $op.token -or
        ($kind -eq 'forward' -and !(Test-ForwardRecipients $saved $instruction.team))){throw 'Draft verification failed'}
-    if($kind -eq 'reply'){Assert-ReplyPeople $saved $expectedPeople}
+    if($kind -in @('reply','final')){Assert-ReplyPeople $saved $expectedPeople}
     Assert-DraftFiles $saved $expectedFiles
     # Move only this newly saved, tagged draft. Reopen by its post-move ID.
     if(!$aiDrafts.EntryID -or $aiDrafts.StoreID -ne $drafts.StoreID -or $aiDrafts.Name -ne 'AI秘書'){throw 'Invalid draft destination'}
@@ -145,9 +149,11 @@ function Create-Prepared($source,$instruction,$entry){
     if(!$final -or $final.Sent -or $final.Parent.EntryID -ne $aiDrafts.EntryID -or
        $final.Subject -cne $source.Subject -or (Get-Tag $final) -ne $op.token -or
        ($kind -eq 'forward' -and !(Test-ForwardRecipients $final $instruction.team))){throw 'Final draft verification failed'}
-    if($kind -eq 'reply'){Assert-ReplyPeople $final $expectedPeople}
+    if($kind -in @('reply','final')){Assert-ReplyPeople $final $expectedPeople}
     Assert-DraftFiles $final $expectedFiles
+    if($script:enable7D -and $kind -in @('reply','final')){$op.item7d=[string]$final.EntryID}
     $op.destination='AI秘書'
+    if($script:enable7A){$op.verifiedAt=(Get-Date).ToString('s')}
     $op.phase='verified'
     Save-Progress
 }
@@ -195,10 +201,18 @@ function Save-RfqSummary($plan,$mail,$key,$entry){
 }
 function Process-Source($mail,$key,$stableKey=''){
     $entry=@{stable=$stableKey;status='準備';actions=@();eid=$mail.EntryID;folder=$mail.Parent.EntryID;subjectHash=(Get-Key ('s'+$mail.Subject))}
+    if($script:enable7A){
+        try{$entry.caseEvidence=Get-CaseMeta $mail}catch{$entry.caseEvidence=@{}}
+    }
     $state.records[$key]=$entry
     Save-Progress
     try{
+        if($script:enable7B -and (Test-DirectFollowup $entry.caseEvidence)){
+            Read-DepartmentReply $mail $entry
+            return
+        }
         $plan=Get-Plan $mail $key
+        if($script:enable7C -and $plan.needs7c){$entry.needs7c=$plan.needs7c}
         try{Add-TechSummary $plan $mail $entry}catch{$entry.techStatus='解析失敗'}
         if($script:enable6E -and $plan.smart){
             if(Test-SmartExisting $mail){
@@ -238,9 +252,10 @@ function Process-Source($mail,$key,$stableKey=''){
 }
 function Confirm-Sent {
     $waiting=@{}
+    $caseByToken=@{}
     foreach($entry in $state.records.Values){
         if($entry.status -notin @('待回覆','待轉發','待回覆及轉發')){continue}
-        foreach($op in $entry.actions){if($op.phase -eq 'verified'){$waiting[$op.token]=$op}}
+        foreach($op in $entry.actions){if($op.phase -eq 'verified'){$waiting[$op.token]=$op;$caseByToken[$op.token]=$entry}}
     }
     if(!$waiting.Count){return}
     $out=$sent.Items
@@ -254,7 +269,20 @@ function Confirm-Sent {
         if($tag -and $waiting.ContainsKey($tag) -and (Get-Smtp $m) -in $own){
             $op=$waiting[$tag]
             if($op.phase -eq 'verified' -and $m.SentOn -ge [datetime]$op.started){
+                if($script:enable7A){
+                    try{$op.sentEvidence=Get-CaseMeta $m -SentCopy}catch{$op.sentEvidence=@{}}
+                    $caseByToken[$tag].caseIndexed=$false
+                }
+                if($script:enable7B -and $op.kind -eq 'forward' -and $op.sentEvidence.mid){
+                    try{$op.asked7b=Get-ForwardQuestions $m}catch{}
+                }
                 Record-SentDifference $op $m
+                if($script:enable7E){
+                    $script:dirty7e=$true
+                    if($op.kind -eq 'forward' -and $op.sentEvidence.internalTo){
+                        try{$op.copy7e=[string]$m.EntryID}catch{}
+                    }
+                }
                 $op.phase='sent'
                 $state.learningDirty=$true
             }
@@ -262,6 +290,8 @@ function Confirm-Sent {
     }
     foreach($entry in $state.records.Values){
         if($entry.status -notin @('待回覆','待轉發','待回覆及轉發')){continue}
+        # B and C alone cannot authorize closing or archiving A. E requires later review.
+        if($script:enable7A -and $entry.actions.Count){continue}
         if(!$entry.needed -or $entry.actions.Count -ne $entry.needed -or @($entry.actions|Where-Object phase -ne 'sent').Count){continue}
         try{
             $m=$ctx.GetItemFromID($entry.eid,$inbox.StoreID)

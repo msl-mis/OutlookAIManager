@@ -70,6 +70,7 @@ function Complete-SmartDrafts {
             if($mail){try{Set-Label $mail '草稿需核對'}catch{}}
             Save-Progress
         }finally{
+            if($script:enable7A -and $entry.status -ne '6E待建稿'){$entry.caseIndexed=$false}
             if($ready -and $entry.status -ne '6E待建稿' -and (Test-Path -LiteralPath $ready)){
                 [IO.File]::Delete($ready)
             }

@@ -12,6 +12,22 @@ $settings=Get-Content (Join-Path $PSScriptRoot 'settings.json') -Raw -Encoding u
 . (Join-Path $base 'phase6f\schedule.ps1')
 $script:enable6E=!$Probe -and !$Once
 $teamMode=$settings.teamMode -eq $true
+$script:enable7A=$script:enable6E -and $teamMode -and $settings.learning -and $settings.caseTracking
+if($script:enable7A){
+    . (Join-Path $base 'phase7a\bridge.ps1')
+    . (Join-Path $base 'phase7b\bridge.ps1')
+    $script:enable7B=$true
+    $script:enable7C=$true
+    . (Join-Path $base 'phase7d\bridge.ps1')
+    $script:enable7D=$true
+    . (Join-Path $base 'phase7e\reminders.ps1')
+    $script:enable7E=$true
+    . (Join-Path $base 'phase7f\bridge.ps1')
+    $script:enable7F=$true
+    . (Join-Path $base 'phase7f\morning.ps1')
+    $script:notice7d='7D 等待內部回信'
+    $script:caseNotice='7A / 7B / 7C 等待同步'
+}
 $script:enable6F=$script:enable6E -and (!$teamMode -or $settings.history)
 function Test-TrayStop {
     if(!$TrayId){return $false}
@@ -21,7 +37,19 @@ function Write-TrayState([string]$msg){
     if(!$TrayId){return}
     $file=Join-Path $PSScriptRoot 'tray-status.txt'
     try{
-        $label=if($msg -like '新草稿*'){"監控中 ｜ $(Get-Date -Format HH:mm:ss)"+[Environment]::NewLine+"資料夾 $($state.scopeInfo.checked)/$($state.scopeInfo.folders)　新信 $($state.scopeInfo.processed)　掃描異常 $($state.scopeInfo.failed)"+[Environment]::NewLine+"草稿存入 AI秘書，請自行確認並寄出。"}else{$msg}
+        $label=if($msg -like '新草稿*'){
+            $line="監控中　$(Get-Date -Format HH:mm:ss)　｜　資料夾 $($state.scopeInfo.checked)/$($state.scopeInfo.folders)"
+            $line+="
+新信 $($state.scopeInfo.processed)　掃描異常 $($state.scopeInfo.failed)　｜　草稿存入 AI秘書"
+            if($script:enable7A){
+                $line+="
+$script:briefStatus　"+($script:notice7e -replace '^7E ','')
+                $line+="
+"+($script:notice7d -replace '^7D ','')
+            }else{$line+="
+案件追蹤及早報未啟用"}
+            $line
+        }else{$msg}
         [IO.File]::WriteAllText("$file.tmp",$label)
         [IO.File]::Move("$file.tmp",$file,$true)
     }catch{}
@@ -56,16 +84,25 @@ function Start-Scan {
     $script:aiDrafts=Resolve-AiDestination
     $script:step='使用中信箱業務資料夾掃描'
     $now=Get-Date
+    if($script:enable7B){Confirm-Sent}
     Scan-BusinessFolders $now
     $script:step='核對本人寄件'
-    if(!$teamMode -or $settings.learning){Confirm-Sent}
+    if(!$script:enable7B -and (!$teamMode -or $settings.learning)){Confirm-Sent}
     if($script:enable6E){
         $script:step='6E 建稿核對'
         Complete-SmartDrafts
     }
+    if($script:enable7A){Sync-CaseLedger}
+    if($script:enable7D){Complete-Review7D}
+    if($script:enable7E){
+        $offline7=$false
+        try{$offline7=[bool]$ctx.Offline}catch{}
+        Update-Reminders7E $now $offline7
+    }
     $state.last=$now.ToString('s')
     Save-Progress
     if(!$teamMode -or $settings.learning){Update-Learning}
+    if($script:enable7F){Update-Daily7F;Update-MorningBrief}
     $num=@($state.records.Values | ForEach-Object {$_.actions} | Where-Object phase -eq 'verified').Count
     $issue=@($state.records.Values | Where-Object status -in @('準備','需核對','歸檔前核對','歸檔需核對')).Count
     $rfqCount=@($state.records.Values | Where-Object rfqStatus -eq '已整理').Count
@@ -76,7 +113,7 @@ function Start-Scan {
     $smartWaiting=@($state.records.Values|Where-Object status -eq '6E待建稿').Count
     $smartBuilt=@($state.records.Values|Where-Object smartBuilt -eq $true).Count
     $v=$state.scopeInfo
-    return "新草稿 → AI秘書 ｜ 業務資料夾 $($v.checked)/$($v.folders) ｜ 本輪新信 $($v.processed) ｜ 掃描異常 $($v.failed) ｜ 已核對草稿 $num ｜ 需核對 $issue ｜ 本機摘要 $rfqCount 份，異常 $rfqFailed ｜ 6B 已擷取 $techCount 封，需核對 $techCheck 封 ｜ 6C OCR $ocrCount 封 ｜ 6E 待建稿 $smartWaiting，已建雙稿 $smartBuilt"
+    return "新草稿 → AI秘書 ｜ 業務資料夾 $($v.checked)/$($v.folders) ｜ 本輪新信 $($v.processed) ｜ 掃描異常 $($v.failed) ｜ 已核對草稿 $num ｜ 需核對 $issue ｜ 本機摘要 $rfqCount 份，異常 $rfqFailed ｜ 6B 已擷取 $techCount 封，需核對 $techCheck 封 ｜ 6C OCR $ocrCount 封 ｜ 6E 待建稿 $smartWaiting，已建雙稿 $smartBuilt ｜ $script:briefStatus　$script:notice7e　$script:notice7f　$script:caseNotice $script:notice7d"
 }
 $guard=$null
 if(!$Probe){
@@ -89,6 +126,12 @@ try{
     if(Test-Path $db){
         $state=Get-Content $db -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable -DateKind String
         if($state.store -ne $settings.store){throw 'Store'}
+        if($script:enable7C -and $null -eq $state.caseTotals.unknown){
+            foreach($row7 in $state.records.Values){$row7.caseIndexed=$false;break}
+            $script:caseNotice='7C 等待首次同步'
+        }elseif($script:enable7A -and $state.caseTotals){
+            $script:caseNotice="7A 案件 $($state.caseTotals.A)　回信關聯 $($state.caseTotals.D)　7B 待覆核 $([int]$state.caseTotals.review)　7C 待核對項目 $([int]$state.caseTotals.gaps)　原信待核對 $([int]$state.caseTotals.unknown)"
+        }
     }else{
         $time=(Get-Date).ToString('s')
         $state=@{start=$time;last=$time;store=$settings.store;records=@{}}
@@ -124,6 +167,10 @@ try{
             $message="無法完成 $step L$line (0x$err)"
             if($err -in '80070005','80040102'){$stop=$true}
         }
+        if($script:enable7E -and $message -notlike '新草稿*'){
+            Close-Reminder7E
+            $script:next7e=$null
+        }
         Write-TrayState $message
         Write-Host (Get-Date -Format HH:mm:ss) $message
         if(!$Probe){@{at=(Get-Date).ToString('s');status=$message;learningDay=$state.learningDay;scope=$state.scopeInfo;activated=$state.scopeStart}|ConvertTo-Json|Set-Content $health -Encoding utf8}
@@ -131,7 +178,8 @@ try{
         for($i=0;$i -lt 50;$i++){
             if(Test-TrayStop){$stop=$true;break}
             if(!$TrayId -and ![Console]::IsInputRedirected -and [Console]::KeyAvailable -and [Console]::ReadKey($true).Key -eq 'Q'){$stop=$true;break}
+            if($script:bell7e){try{[Windows.Forms.Application]::DoEvents()}catch{}}
             Start-Sleep -Milliseconds 300
         }
     }until($stop)
-}finally{if($guard){$guard.Dispose()}}
+}finally{if($script:enable7E){Close-Reminder7E};if($guard){$guard.Dispose()}}

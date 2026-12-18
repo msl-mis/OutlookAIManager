@@ -84,17 +84,17 @@ def summarize(root=ROOT,today=None):
     for record in data['records'].values():
         for op in record.get('actions',[]):
             if not op:continue
-            name='回覆' if op['kind']=='reply' else '轉發'
+            name={'reply':'回覆','final':'正式回覆'}.get(op['kind'],'內部追問' if op.get('trigger7d') else '轉發')
             when=op.get('sentDay')
             if not when:
-                if op.get('phase')=='verified':open_count[op['started'][:10]]+=1
+                if op.get('phase')=='verified' and not op.get('obsolete7d'):open_count[op['started'][:10]]+=1
                 continue
             day=date.fromisoformat(when)
             if day>=today:continue
             c=op.get('comparison') or {'status':'無初稿或無法比對'}
             days[day].append((name,op,c))
             if c['status']=='已比對' and op.get('contact') and day>=today-timedelta(days=90):
-                group=key(op['contact'],op['kind'],op.get('team',''),c['lang'])
+                group=key(op['contact'],'chase' if op['kind']=='forward' and op.get('trigger7d') else op['kind'],op.get('team',''),c['lang'])
                 patterns[group].append((day,c))
     prefs={}
     trends=[]

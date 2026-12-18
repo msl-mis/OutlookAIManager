@@ -23,6 +23,9 @@ ORDER=r'單次(?:採購量|訂購量|數量)?|每批|每次|每筆|每單|每張
 VOLUME=r'詢價數量|數量|数量|qty|quantity|quote for'
 DATE=r'(?:\d{4}[-/.年])?\d{1,2}[-/.月]\d{1,2}日?|(?:本|下|這)?(?:星期|週|周)[一二三四五六日天]|今天|明天|明日|後天|today|tomorrow|(?:next |this )?(?:mon|tues?|wed|thu(?:rs)?|fri|sat|sun)(?:day)?\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}'
 FIELDS={
+ 'HDMI 版本':r'(?<![a-z0-9])HDMI[\s:-]*(?:版本|version|ver\.?|v)?[\s:-]*[12]\.\d[a-b]?(?![a-z0-9]|\.\d|\s*(?:mm|cm|m|米|公尺|公分|毫米)(?![a-z]))',
+ 'DP 版本':r'(?<![a-z0-9])(?:DP|Display\s*Port)[\s:-]*(?:版本|version|ver\.?|v)?[\s:-]*[12]\.\d[a-b]?(?![a-z0-9]|\.\d|\s*(?:mm|cm|m|米|公尺|公分|毫米)(?![a-z]))',
+ 'LAN 等級':r'(?<![a-z0-9])Cat(?:egory)?[. -]*[5678](?:[ea]|\.[12])?(?![a-z0-9]|\.\d)',
  'USB 版本':r'USB\s*[1234]\.\d(?:\s*Gen\s*\d(?:x\d)?)?',
  '版本':r'\bREV(?:ISION)?[.: ]+[a-z0-9._-]{1,12}|版本[: ]*[A-Z0-9.-]{1,12}',
  '圖號':r'(?:圖號|drawing\s*(?:no\.?|number|#)|dwg\.?\s*(?:no\.?|#)?)[: ]*[A-Z0-9][A-Z0-9._/-]{2,40}',
@@ -94,6 +97,7 @@ def analyze(item,authored,technical=False):
         for k,p in FIELDS.items():
             for match in re.finditer(p,line,re.I):
                 value=match[0].rstrip('.')
+                if k in ('HDMI 版本','DP 版本','LAN 等級','USB 版本') and hit(r'不是|並非|不支援|不適用|舊版|不採用|\b(?:not|obsolete|ignore|except|replace)\b',line):continue
                 if k=='品號' and not re.search(r'\d',value):continue
                 if k=='線長候選' and hit(r'(?:外徑|直徑|間距|厚度|OD|pitch|diameter|Ø)\s*[:=]?\s*$',line[:match.start()]):continue
                 add(k,value,where)
