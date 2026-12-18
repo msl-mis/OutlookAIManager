@@ -128,3 +128,25 @@ function Get-AiReply($mail,$entry){
     }catch{$entry.aiReply='範本（AI 失敗）'}
     return $null
 }
+# Called once per secretary start. When the AI add-on pack is on this PC: keeps a Start menu shortcut
+# 「AI語氣回信設定」, and the first time only (asked.txt), opens the setup screen. Never blocks the scan.
+function Invoke-ToneFirstRun($base){
+    $local=Join-Path $base 'local_ai'
+    $pack=(Test-Path -Path (Join-Path $local 'models\*.gguf')) -or (Test-Path -LiteralPath (Join-Path $base 'AI加購包\SHA256SUMS.txt'))
+    if(!$pack){return}
+    $cmd=Join-Path $local 'AI語氣回信設定.cmd'
+    try{
+        $lnk=Join-Path ([Environment]::GetFolderPath('Programs')) 'AI語氣回信設定.lnk'
+        if(!(Test-Path -LiteralPath $lnk)){
+            $s=(New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+            $s.TargetPath=$cmd;$s.WorkingDirectory=$local;$s.WindowStyle=7;$s.Description='Outlook AI 秘書：AI 語氣回信設定'
+            $ico=Join-Path $base 'assets\icons\secretary.ico'
+            if(Test-Path -LiteralPath $ico){$s.IconLocation=$ico}
+            $s.Save()
+        }
+    }catch{}
+    $asked=Join-Path $script:toneDir 'asked.txt'
+    if((Test-Path -LiteralPath $script:toneUser) -or (Test-Path -LiteralPath $asked)){return}
+    [IO.File]::WriteAllText($asked,(Get-Date).ToString('s'))
+    Start-Process -FilePath $cmd -WorkingDirectory $local -WindowStyle Hidden
+}
