@@ -63,13 +63,16 @@ def signature(bodies):
     tails=[]
     for b in bodies:
         lines=[l.strip() for l in BOUNDARY.split((b or '').replace('\r',''))[0].splitlines() if l.strip()]
-        if len(lines)>=2:tails.append(lines[max(1,len(lines)-6):])   # never the greeting line
+        if len(lines)>=2:tails.append(lines[max(1,len(lines)-12):])   # never the greeting line
     if len(tails)<3:return {'markers':[]}
     count=Counter(l for t in tails for l in set(t))
     common={l for l,c in count.items() if c>=max(3,.4*len(tails)) and 2<=len(l)<=60 and not CLOSING.match(l)}
     first=Counter(next((l for l in t if l in common),None) for t in tails)
     first.pop(None,None)
-    return {'markers':[first.most_common(1)[0][0]] if first else []}
+    if not first:return {'markers':[],'name':''}
+    top=first.most_common(1)[0][0]
+    name=top if len(top)<=20 and not re.search(r'[\d@:：/]',top) else ''
+    return {'markers':[top],'name':name}
 
 def examples(pool,frm,conv,when,k,k_=3):
     dom=frm.split('@')[-1]

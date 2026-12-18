@@ -3,6 +3,13 @@ param([switch]$Remove)
 # 寫入：local_ai\tone\user.json（名字、簽名、啟用）、local_ai\tone\pool.bin（加密範例）、local_ai\bin 與 local_ai\models（AI 加購包）。
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+# 任何沒接住的錯誤：寫進 work\AI語氣回信設定-錯誤.txt，並跳出訊息，不會一閃就消失。
+trap{
+    $log=Join-Path (Split-Path $PSScriptRoot -Parent) 'work\AI語氣回信設定-錯誤.txt'
+    try{"$(Get-Date -Format s)`n$($_|Out-String)`n$($_.ScriptStackTrace)"|Out-File -LiteralPath $log -Append -Encoding utf8}catch{}
+    [Windows.Forms.MessageBox]::Show("設定畫面發生錯誤：`n$($_.Exception.Message)`n`n詳細內容已存到：`n$log",'AI 語氣回信')|Out-Null
+    exit 1
+}
 $base=Split-Path $PSScriptRoot -Parent
 $python=Join-Path $base 'runtime\python\python.exe'
 $env:TMP=$env:TEMP=Join-Path $base 'work'
@@ -34,7 +41,11 @@ try{
     $sent=$ns.GetDefaultFolder(5)
     $inbox=$ns.GetDefaultFolder(6)
     $script:own=@(foreach($a in $ns.Accounts){if($a.DeliveryStore.StoreID -eq $inbox.StoreID -and $a.SmtpAddress -match '@'){([string]$a.SmtpAddress).ToLowerInvariant()}})
-    $displayName=[string]$ns.CurrentUser.Name
+    # 名字：Exchange 顯示名稱 → 簽名檔裡的名字 → Windows 帳戶全名 → Outlook 目前使用者；含 @ 的（電子郵件）不用。
+    $exName='';$winName='';$curName=''
+    try{$exName=[string]$ns.CurrentUser.AddressEntry.GetExchangeUser().Name}catch{}
+    try{$winName=[string](Get-CimInstance Win32_UserAccount -Filter "Name='$env:USERNAME' AND Domain='$env:USERDOMAIN'").FullName}catch{}
+    try{$curName=[string]$ns.CurrentUser.Name}catch{}
 }catch{
     [Windows.Forms.MessageBox]::Show('請先開啟並登入 Classic Outlook，再執行一次。','AI 語氣回信')|Out-Null
     exit 1
@@ -46,8 +57,11 @@ try{
         if($bodies.Count -ge 30){break}
         try{if($m.Class -eq 43 -and $m.MessageClass -eq 'IPM.Note' -and $m.Sensitivity -eq 0 -and $m.Permission -eq 0){$bodies+=[string]$m.Body}}catch{}
     }
-    $guess=@((Invoke-TonePython 'signature' $bodies).markers)
-}catch{}
+    $sg=Invoke-TonePython 'signature' $bodies
+    $guess=@($sg.markers)
+    $sigName=[string]$sg.name
+}catch{$sigName=''}
+$displayName=@(@($exName,$sigName,$winName,$curName)|Where-Object{$_ -and $_ -notmatch '@'})[0]
 $old=if(Test-Path -LiteralPath $userPath){Get-Content -LiteralPath $userPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable}else{@{}}
 $nameText=if($old.ownerName){$old.ownerName}else{$displayName}
 $markers=if($old.signatureMarkers){@($old.signatureMarkers)}else{@($guess)+@($displayName)|Where-Object{$_}|Select-Object -Unique}
@@ -73,7 +87,7 @@ if($lowRam){
     $ackRam=New-Object Windows.Forms.CheckBox -Property @{Text='我了解，仍要啟用';Left=16;Top=$y;Width=590;Height=26}
     $form.Controls.Add($ackRam);$y+=30
 }
-$consent=New-Object Windows.Forms.CheckBox -Property @{Text="同意讀取我的寄件備份（最近 $($cfg.poolMonths) 個月、最多 $($cfg.poolScanMax) 封）來學語氣";Left=16;Top=$y;Width=590;Height=26}
+$consent=New-Object Windows.Forms.CheckBox -Property @{Text="同意讀取我的寄件備份（最近 $($cfg.poolMonths) 個月、最多 $('{0:N0}' -f [int]$cfg.poolScanMax) 封）來學語氣";Left=16;Top=$y;Width=590;Height=26}
 $form.Controls.Add($consent);$y+=32
 Add-Label '你的名字（寫進 AI 的提示）' 22|Out-Null
 $nameBox=New-Object Windows.Forms.TextBox -Property @{Left=16;Top=$y;Width=590;Text=$nameText};$form.Controls.Add($nameBox);$y+=32
