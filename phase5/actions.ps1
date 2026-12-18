@@ -4,6 +4,8 @@
  . (Join-Path $PSScriptRoot '..\phase6b\attachment.ps1')
 . (Join-Path $PSScriptRoot '..\phase6d\queue.ps1')
 . (Join-Path $PSScriptRoot '..\phase6e\deliver.ps1')
+# Local AI reply text in the owner's tone (local_ai\tone). Missing or failing module keeps the templates.
+try{. (Join-Path $PSScriptRoot '..\local_ai\tone\tone.ps1')}catch{}
 # Outlook adapter. No sending, deletion or changes to original text.
 function Save-Progress {
     $tmp="$db.tmp"
@@ -238,6 +240,11 @@ function Process-Source($mail,$key,$stableKey=''){
         }
         $entry.needed=$plan.drafts.Count
         if($plan.tag -eq '待歸檔'){Complete-Source $mail $entry;return}
+        if($script:enable6E -and (Get-Command Get-AiReply -ErrorAction SilentlyContinue)){
+            foreach($instruction in $plan.drafts){
+                if($instruction.kind -eq 'reply'){$ai=Get-AiReply $mail $entry;if($ai){$instruction.text=$ai}}
+            }
+        }
         foreach($instruction in $plan.drafts){Create-Prepared $mail $instruction $entry}
         Set-Label $mail $plan.tag
         $entry.status=$plan.tag
