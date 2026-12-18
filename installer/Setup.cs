@@ -516,7 +516,7 @@ internal class Setup : Form
 	{
 		busy = true;
 		Controls.Clear();
-		Desk.Text(this, "AI 語氣回信設定", 20, 45, true);
+		Desk.Text(this, "4 / 4   AI 語氣回信設定", 20, 45, true);
 		Label wait = Desk.Text(this, "程式已經裝好了。正在讀取 Outlook，準備 AI 語氣回信設定，請稍候…", 74, 60, false);
 		string res = await Task.Run(() => RunTone("-Probe", null));
 		Controls.Remove(wait);
@@ -746,7 +746,7 @@ internal class Setup : Form
 		switch (n)
 		{
 		case 0:
-			Desk.Text(this, "1 / 3   Outlook AI 秘書", 18, 48, true);
+			Desk.Text(this, "1 / 4   Outlook AI 秘書", 18, 48, true);
 			Desk.Text(this, Features, 76, 124, false);
 			Desk.Text(this, "限 Windows x64 及已登入的 Classic Outlook。僅安裝於目前使用者帳戶，無需管理員權限。", 208, 62, false);
 			Desk.Text(this, "讀取預設信箱的新信與附件，在本機分析並建立草稿。請遵守公司規定，核對收件人及附件後自行寄出。", 275, 68, false);
@@ -760,7 +760,7 @@ internal class Setup : Form
 			next.Click += (s, e) => Page(1);
 			break;
 		case 1:
-			Desk.Text(this, "2 / 3   選擇監控範圍", 20, 45, true);
+			Desk.Text(this, "2 / 4   選擇監控範圍", 20, 45, true);
 			Desk.Text(this, "預設只監控收件匣新信。勾選「案件追蹤」會一併啟用本人寄件比對，資料僅在本機分析。", 74, 60, false);
 			foreach (CheckBox c in new CheckBox[] { all, labels, learning, tracking, history, aut, desktop, launch }) Controls.Add(c);
 			Desk.Text(this, "安裝時會建立或沿用「AI秘書」。選用追蹤另建「AI秘書早報」。", 408, 59, false);
@@ -771,7 +771,7 @@ internal class Setup : Form
 			break;
 		case 2:
 		{
-			Desk.Text(this, "3 / 3   AI 語氣回信（選用）", 20, 45, true);
+			Desk.Text(this, "3 / 4   AI 語氣回信（選用）", 20, 45, true);
 			Desk.Text(this, "AI 會用你自己寄出的信學你的語氣，把一般回覆草稿改寫得像你寫的。全部在這台電腦上執行，不連網、不上傳；草稿一樣由你核對後手動寄出。", 74, 84, false);
 			string pack = FindPack();
 			double ram = RamGB();
