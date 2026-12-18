@@ -1,6 +1,7 @@
-param([switch]$Probe,[string]$Job)
+param([switch]$Probe,[string]$Job,[switch]$Rebuild)
 # 安裝程式的「AI 語氣回信」那一頁在背後呼叫這支（沒有視窗）。只讀 Outlook，不寄信、不改信。
 #   -Probe        讀 Outlook，回報建議的名字、簽名、記憶體與磁碟
+#   -Rebuild      已啟用時重新整理語氣範例（更新版本後用），不改名字與簽名
 #   -Job <json>   依安裝頁面填的資料：複製並核對 AI 模型 → 建立語氣範例 → 啟用
 # 每行輸出一則「種類|數值|上限|文字」給安裝程式顯示：PROBE、PROG、DONE、FAIL。
 $ErrorActionPreference='Stop'
@@ -47,6 +48,21 @@ try{
             free=[math]::Round((Get-PSDrive -Name ($base.Substring(0,1))).Free/1GB,1);
             hasPack=$hasPack;months=[int]$cfg.poolMonths;scanMax=[int]$cfg.poolScanMax;minFree=[int]$cfg.minFreeGB}
         Say 'PROBE' (ConvertTo-Json -InputObject $info -Compress)
+        exit 0
+    }
+
+    # 找了多少信：寄件備份幾封、其他資料夾幾封，整理出幾則範例
+    function Get-Summary($pool){
+        $n=@($pool.items).Count
+        $where=if($null -ne $pool.fromOther){"（寄件備份 $($pool.fromSent) 封，其他資料夾 $($pool.fromOther) 封）"}else{''}
+        return "讀了你寄出的 $($pool.read) 封信$where，整理出 $n 則語氣範例。"
+    }
+    if($Rebuild){
+        $u=if(Test-Path -LiteralPath $script:toneUser){Get-Content -LiteralPath $script:toneUser -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable}else{@{}}
+        if(!$u.enabled){Say 'DONE' 'AI 語氣回信沒有啟用，不需要重新整理。';exit 0}
+        $c=Get-ToneConfig;$max=[int]$c.poolKeep
+        $pool=Update-TonePool $c -Force -Progress {param($read,$kept)Say 'PROG' "正在重新整理語氣範例：已讀 $read 封，收到 $kept 則" ([math]::Min($kept,$max)) $max}
+        Say 'DONE' ("語氣範例已重新整理：" + (Get-Summary $pool)) @($pool.items).Count @($pool.items).Count
         exit 0
     }
 
@@ -101,7 +117,7 @@ try{
         throw
     }
     [IO.File]::WriteAllText((Join-Path $script:toneDir 'asked.txt'),(Get-Date).ToString('s'))
-    Say 'DONE' "完成：讀了 $($pool.read) 封寄件備份，整理出 $n 則語氣範例。之後每天只補新寄出的信。" $n $n
+    Say 'DONE' ("完成：" + (Get-Summary $pool) + "之後每天只補新寄出的信。") $n $n
     exit 0
 }catch{
     try{"$(Get-Date -Format s)`n$($_|Out-String)"|Out-File -LiteralPath (Join-Path $base 'work\AI語氣回信設定-錯誤.txt') -Append -Encoding utf8}catch{}

@@ -668,6 +668,34 @@ internal class Setup : Form
 	// 已安裝時的更新畫面（同一個視窗，不另跳視窗）：選項、更新進度、AI 語氣設定、完成頁都在這裡。
 	private bool updating;
 
+	private bool ToneOn()
+	{
+		try { return File.ReadAllText(Path.Combine(target, "local_ai\\tone\\user.json")).Replace(" ", "").Contains("\"enabled\":true"); }
+		catch { return false; }
+	}
+
+	// 已啟用 AI 語氣回信時：更新後用新版規則重新整理語氣範例，並顯示找了多少信。
+	private async void RefreshTone(string done)
+	{
+		busy = true;
+		Controls.Clear();
+		Desk.Text(this, "重新整理語氣範例", 20, 45, true);
+		Desk.Text(this, "程式已經更新好了。接著用新版的方式重新讀取你寄出的信，整理語氣範例，大約 20 秒到 1 分鐘。", 74, 60, false);
+		Label status = Desk.Text(this, "準備中…", 150, 60, false);
+		status.ForeColor = System.Drawing.Color.DarkBlue;
+		ProgressBar bar = new ProgressBar();
+		bar.Left = 24; bar.Top = 216; bar.Width = 454; bar.Height = 14;
+		Controls.Add(bar);
+		string res = await Task.Run(() => RunTone("-Rebuild", (text, v, m) => BeginInvoke((Action)(() =>
+		{
+			status.Text = text;
+			if (m > 0) { bar.Maximum = m; bar.Value = Math.Min(v, m); }
+		}))));
+		string[] g = res.Split(new char[] { '|' }, 4);
+		string text4 = g.Length > 3 ? g[3] : res;
+		Finish(done + "\n\n" + (g[0] == "DONE" ? text4 : "語氣範例沒有重新整理（" + text4 + "），會沿用原本的範例，明天會自動再試。"), false);
+	}
+
 	private string InstalledVersion()
 	{
 		try
@@ -778,6 +806,11 @@ internal class Setup : Form
 			if (wantAi)
 			{
 				AiPage(pack, done, false);
+				return;
+			}
+			if (ToneOn())
+			{
+				RefreshTone(done);
 				return;
 			}
 			Finish(done, false);

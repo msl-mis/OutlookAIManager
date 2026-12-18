@@ -101,7 +101,7 @@ function Get-ToneSentIds([datetime]$since){
             }
         }catch{}
     }
-    return @($rows|Sort-Object time -Descending|ForEach-Object id)
+    return @($rows|Sort-Object time -Descending)
 }
 # Reads the owner's sent mail newest first. A full build stops at poolKeep examples, poolScanMax mails,
 # or at the poolMonths boundary once poolMinExamples are kept (otherwise it widens to poolMonthsWide).
@@ -114,11 +114,13 @@ function Read-ToneSent($cfg,[datetime]$since,$keep,[switch]$Full,[scriptblock]$P
     $ns=$sent.Session
     $batch=[Collections.Generic.List[object]]::new()
     $read=0
-    foreach($id in $ids){
+    $fromSent=0;$fromOther=0
+    foreach($x in $ids){
         if($read -ge [int]$cfg.poolScanMax){break}
         $read++
+        if($x.sent){$fromSent++}else{$fromOther++}
         try{
-            $m=$ns.GetItemFromID($id,$sent.StoreID)
+            $m=$ns.GetItemFromID($x.id,$sent.StoreID)
             if(!$m.Sent){continue}
             if($Full -and $m.SentOn -lt $narrow -and ($job.keep.Count+$batch.Count) -ge [int]$cfg.poolMinExamples){
                 if($batch.Count){$job.rows=$batch.ToArray();$job.keep=@(Invoke-TonePython 'pool' $job);$batch.Clear()}
@@ -135,7 +137,7 @@ function Read-ToneSent($cfg,[datetime]$since,$keep,[switch]$Full,[scriptblock]$P
     }
     if($batch.Count -or !$job.keep.Count){$job.rows=$batch.ToArray();$job.keep=@(Invoke-TonePython 'pool' $job)}
     if($Progress){$null=& $Progress $read $job.keep.Count}
-    return @{v=2;scanned=$now.ToString('s');read=$read;items=@($job.keep)}
+    return @{v=2;scanned=$now.ToString('s');read=$read;fromSent=$fromSent;fromOther=$fromOther;items=@($job.keep)}
 }
 # Full build when there is no 1.3 pool; otherwise once a day only the mail sent since the last scan.
 function Update-TonePool($cfg,[switch]$Force,[scriptblock]$Progress){

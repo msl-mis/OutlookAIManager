@@ -1,4 +1,4 @@
-param([switch]$Remove,[string]$PackSource)  # PackSource：安裝程式找到的 AI 模型
+﻿param([switch]$Remove,[string]$PackSource)  # PackSource：安裝程式找到的 AI 模型
 # AI 語氣回信（選用）的第一次設定、重建範例與關閉。只讀 Outlook，不寄信、不改信。
 # 寫入：local_ai\tone\user.json（名字、簽名、啟用）、local_ai\tone\pool.bin（加密範例）、local_ai\bin 與 local_ai\models（AI 模型）。
 $ErrorActionPreference='Stop'
@@ -138,9 +138,10 @@ function Set-Status($text){$status.Text=$text;[Windows.Forms.Application]::DoEve
 function Update-State {
     $on=$false;$n=0
     try{if(Test-Path -LiteralPath $userPath){$on=[bool](Get-Content -LiteralPath $userPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable).enabled}}catch{}
-    if($on){try{$n=@((Read-TonePool).items).Count}catch{}}
+    $src=''
+    if($on){try{$p=Read-TonePool;$n=@($p.items).Count;if($null -ne $p.fromOther){$src="，上次讀了 $($p.read) 封：寄件備份 $($p.fromSent)、其他資料夾 $($p.fromOther)"}}catch{}}
     if($on){
-        $state.Text="目前狀態：已啟用（$n 則語氣範例）。關掉這個視窗後會繼續使用。";$state.ForeColor=[Drawing.Color]::DarkGreen
+        $state.Text="目前狀態：已啟用（$n 則語氣範例$src）。關掉這個視窗後會繼續使用。";$state.ForeColor=[Drawing.Color]::DarkGreen
         $ok.Text='重新建立語氣範例'
     }else{
         $state.Text='目前狀態：未啟用。回覆草稿用原本的範本。';$state.ForeColor=[Drawing.Color]::DimGray
@@ -211,7 +212,8 @@ $ok.Add_Click({
         $n=$pool.items.Count
         if($n -lt 10){throw "只找到 $n 則可用的語氣範例，太少了，AI 寫不像你。功能先不啟用。"}
         Save-ToneUser @{enabled=$true;ownerName=$name;signatureMarkers=$sig;consent=(Get-Date).ToString('s');lowMemoryAck=[bool]($lowRam)}
-        Set-Status "完成：讀了 $($pool.read) 封，收到 $n 則語氣範例。之後每天只補新寄出的信。可以按「試寫一封看看」。"
+        $where=if($null -ne $pool.fromOther){"（寄件備份 $($pool.fromSent) 封，其他資料夾 $($pool.fromOther) 封）"}else{''}
+        Set-Status "完成：讀了 $($pool.read) 封$where，收到 $n 則語氣範例。之後每天只補新寄出的信。可以按「試寫一封看看」。"
     }catch{
         Set-Status ("沒有啟用：" + $_.Exception.Message)
         if(Test-Path -LiteralPath $userPath){$u=Get-Content -LiteralPath $userPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable;if(!$u.enabled){Disable-Tone}}
