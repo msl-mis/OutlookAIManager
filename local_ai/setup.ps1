@@ -1,4 +1,4 @@
-param([switch]$Remove)
+param([switch]$Remove,[string]$PackSource)  # PackSource：安裝程式找到的 AI 加購包
 # AI 語氣回信（選用）的第一次設定、重建範例與關閉。只讀 Outlook，不寄信、不改信。
 # 寫入：local_ai\tone\user.json（名字、簽名、啟用）、local_ai\tone\pool.bin（加密範例）、local_ai\bin 與 local_ai\models（AI 加購包）。
 $ErrorActionPreference='Stop'
@@ -112,7 +112,7 @@ $packBox=$null
 if(!$hasPack){
     Add-Label "AI 加購包資料夾（約 4.7 GB，只需複製一次）" 22|Out-Null
     # 預設找 OutlookAIManager\AI加購包；config.json 的 packSource 可改成共用資料夾。
-    $packDefault=[string]$cfg.packSource
+    $packDefault=if($PackSource){$PackSource}else{[string]$cfg.packSource}
     if(!$packDefault){$packDefault='AI加購包'}
     if(![IO.Path]::IsPathRooted($packDefault)){$packDefault=Join-Path $base $packDefault}
     $packBox=New-Object Windows.Forms.TextBox -Property @{Left=16;Top=$y;Width=490;Text=$(if(Test-Path -LiteralPath (Join-Path $packDefault 'SHA256SUMS.txt')){$packDefault}else{''})};$form.Controls.Add($packBox)

@@ -1,0 +1,533 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+// Outlook AI 秘書 同仁版安裝程式。由 1.2 安裝程式還原後改寫，1.3 起加入「AI 語氣回信（選用）」一頁。
+// 內嵌資源：team.zip（程式）、remove（Uninstall.exe）、folder（FolderInit.ps1）、guide（使用說明）。
+internal class Setup : Form
+{
+	private const string reg = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OutlookAIManager.Run5";
+
+	private const string PackName = "AI加購包";
+
+	private string target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OutlookAIManager");
+
+	private Button next;
+
+	private Button back;
+
+	private CheckBox aut, desktop, all, labels, learning, tracking, history, agree, launch, ai;
+
+	private int step;
+
+	private bool busy;
+
+	private static string Sha(string path)
+	{
+		using (FileStream s = File.OpenRead(path))
+		using (SHA256 sha = SHA256.Create())
+		{
+			return BitConverter.ToString(sha.ComputeHash(s)).Replace("-", "");
+		}
+	}
+
+	private static void Extra(string dir, string name, string resource)
+	{
+		string text = Path.Combine(dir, name);
+		string tmp = text + "." + Guid.NewGuid().ToString("N") + ".tmp";
+		using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
+		using (FileStream destination = File.Open(tmp, FileMode.CreateNew, FileAccess.Write))
+		{
+			stream.CopyTo(destination);
+		}
+		if (File.Exists(text))
+		{
+			if (Sha(tmp) == Sha(text)) File.Delete(tmp);
+			else File.Replace(tmp, text, text + ".backup-" + Guid.NewGuid().ToString("N"));
+		}
+		else
+		{
+			File.Move(tmp, text);
+		}
+	}
+
+	public static void AddTools(string dir)
+	{
+		if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0 || Sha(Path.Combine(dir, "RUN_5.exe")) != Ver.Run5Sha || Sha(Path.Combine(dir, "phase5\\start.ps1")) != Ver.StartSha)
+		{
+			throw new Exception("無法核實同仁版程式，未覆蓋設定。");
+		}
+		Extra(dir, "Uninstall.exe", "remove");
+		Extra(dir, "FolderInit.ps1", "folder");
+		Extra(dir, "使用說明-" + Ver.Version + ".txt", "guide");
+	}
+
+	private void Register()
+	{
+		using (RegistryKey k = Registry.CurrentUser.CreateSubKey(reg))
+		{
+			k.SetValue("DisplayName", "Outlook AI 秘書 (RUN_5) " + Ver.Version);
+			k.SetValue("DisplayVersion", Ver.Version);
+			k.SetValue("InstallLocation", target);
+			k.SetValue("UninstallString", "\"" + Path.Combine(target, "Uninstall.exe") + "\"");
+			k.SetValue("DisplayIcon", AppPath());
+			k.SetValue("NoModify", 1);
+			k.SetValue("NoRepair", 1);
+		}
+	}
+
+	private int Folder()
+	{
+		ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(target, "runtime\\pwsh\\pwsh.exe"), "-NoLogo -NoProfile -NonInteractive -STA -File \"" + Path.Combine(target, "FolderInit.ps1") + "\"");
+		psi.WorkingDirectory = target;
+		psi.UseShellExecute = false;
+		psi.CreateNoWindow = true;
+		psi.EnvironmentVariables["POWERSHELL_TELEMETRY_OPTOUT"] = "1";
+		psi.EnvironmentVariables["POWERSHELL_UPDATECHECK"] = "Off";
+		using (Process p = Process.Start(psi))
+		{
+			p.WaitForExit();
+			return p.ExitCode;
+		}
+	}
+
+	private async Task<string> CheckFolder()
+	{
+		string why;
+		do
+		{
+			int code = await Task.Run(() => Folder());
+			switch (code)
+			{
+			case 0: return "\n已確認預設信箱有「AI秘書」郵件資料夾。";
+			case 15: why = "請先在通知區域結束 RUN_5。"; break;
+			case 13: why = "發現多個 AI秘書 資料夾，請核對。"; break;
+			case 12: why = "目前預設信箱與已綁定帳戶不同或不適用。"; break;
+			case 11: why = "請開啟並登入 Classic Outlook。"; break;
+			default: why = "請確認信箱權限及公司的執行原則。"; break;
+			}
+		}
+		while (MessageBox.Show("尚未確認 AI秘書 資料夾。" + why + "\n\n重試會重新連線。取消則留待下次啟動監控時再試。", "設定 Outlook 資料夾", MessageBoxButtons.RetryCancel, MessageBoxIcon.Asterisk) == DialogResult.Retry);
+		return "\n尚未確認 AI秘書，將於啟動監控時重試。";
+	}
+
+	private static void Safe(string f)
+	{
+		if ((File.GetAttributes(f) & FileAttributes.ReparsePoint) != 0)
+		{
+			throw new IOException("安裝位置含重新導向連結，請先核對。");
+		}
+	}
+
+	// AI 加購包已複製到本機的大型檔案：升級時整個資料夾搬到新版，不逐檔複製。
+	private static readonly string[] Moved = { "local_ai\\bin", "local_ai\\models" };
+
+	private static void Keep(string root, string src, string dest)
+	{
+		Safe(src);
+		foreach (string text in Directory.GetFiles(src))
+		{
+			Safe(text);
+			string name = Path.GetFileName(text);
+			if (name == "session.lock" || name == "settings.json" || name == "Uninstall.exe" || name.StartsWith("使用說明-1.")) continue;
+			string to = Path.Combine(dest, name);
+			if (!File.Exists(to) || name == "local.json" || name == "calendar.json")
+			{
+				File.Copy(text, to, true);
+			}
+		}
+		foreach (string dir in Directory.GetDirectories(src))
+		{
+			Safe(dir);
+			string name = Path.GetFileName(dir);
+			if (name == "runtime" || name == "__pycache__") continue;
+			string rel = dir.Substring(root.Length).TrimStart('\\');
+			if (Array.Exists(Moved, m => string.Equals(m, rel, StringComparison.OrdinalIgnoreCase))) continue;
+			string to = Path.Combine(dest, name);
+			Directory.CreateDirectory(to);
+			Keep(root, dir, to);
+		}
+	}
+
+	private static bool Known(string run5, string start)
+	{
+		foreach (string[] v in Ver.Upgradable)
+		{
+			if (run5 == v[0] && start == v[1]) return true;
+		}
+		return false;
+	}
+
+	public static void Upgrade(string root, bool optin)
+	{
+		Safe(root);
+		foreach (Process p in Process.GetProcessesByName("RUN_5"))
+		{
+			try
+			{
+				if (string.Equals(p.MainModule.FileName, Path.Combine(root, "RUN_5.exe"), StringComparison.OrdinalIgnoreCase))
+				{
+					throw new IOException("請先在通知區域結束 RUN_5。");
+				}
+			}
+			catch (Win32Exception) { }
+			catch (InvalidOperationException) { }
+		}
+		Safe(Path.Combine(root, "phase5"));
+		Safe(Path.Combine(root, "phase3"));
+		string settingsPath = Path.Combine(root, "phase5\\settings.json");
+		Safe(settingsPath);
+		if (!Known(Sha(Path.Combine(root, "RUN_5.exe")), Sha(Path.Combine(root, "phase5\\start.ps1"))))
+		{
+			throw new IOException("無法確認原程式版本，原檔案未變更。");
+		}
+		JavaScriptSerializer json = new JavaScriptSerializer();
+		Dictionary<string, object> settings = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(settingsPath));
+		if (!settings.ContainsKey("teamMode") || !object.Equals(settings["teamMode"], true))
+		{
+			throw new Exception("僅支援同仁版。");
+		}
+		if (optin) settings["learning"] = true;
+		settings["caseTracking"] = optin;
+		string id = Guid.NewGuid().ToString("N");
+		string fresh = root + ".new-" + id;
+		string backup = root + "-升級備份-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + id.Substring(0, 6);
+		string lockPath = Path.Combine(root, "phase3\\session.lock");
+		List<string[]> moved = new List<string[]>();
+		using (File.Exists(lockPath) ? File.Open(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None) : null)
+		{
+			Unpack(fresh, json.Serialize(settings));
+			Keep(root, root, fresh);
+			foreach (string m in Moved)
+			{
+				string from = Path.Combine(root, m), to = Path.Combine(fresh, m);
+				if (Directory.Exists(from) && !Directory.Exists(to))
+				{
+					Safe(from);
+					Directory.CreateDirectory(Path.GetDirectoryName(to));
+					Directory.Move(from, to);
+					moved.Add(new string[] { to, from });
+				}
+			}
+		}
+		try
+		{
+			Directory.Move(root, backup);
+		}
+		catch
+		{
+			foreach (string[] m in moved) Directory.Move(m[0], m[1]);
+			throw;
+		}
+		try
+		{
+			Directory.Move(fresh, root);
+		}
+		catch
+		{
+			Directory.Move(backup, root);
+			foreach (string[] m in moved) Directory.Move(m[0], m[1]);
+			throw;
+		}
+	}
+
+	// ---------- AI 語氣回信（選用） ----------
+
+	private static string ExeDir()
+	{
+		return Path.GetDirectoryName(Application.ExecutablePath);
+	}
+
+	// 找 AI 加購包：安裝檔旁邊，或安裝目錄裡的「AI加購包」資料夾。
+	private string FindPack()
+	{
+		foreach (string d in new string[] { Path.Combine(ExeDir(), PackName), Path.Combine(target, PackName) })
+		{
+			if (File.Exists(Path.Combine(d, "SHA256SUMS.txt"))) return d;
+		}
+		return null;
+	}
+
+	private bool PackInstalled()
+	{
+		string models = Path.Combine(target, "local_ai\\models");
+		return Directory.Exists(models) && Directory.GetFiles(models, "*.gguf").Length > 0;
+	}
+
+	private static double RamGB()
+	{
+		return Math.Round(new Microsoft.VisualBasic.Devices.ComputerInfo().TotalPhysicalMemory / 1073741824.0, 1);
+	}
+
+	// 開啟 AI 語氣回信設定畫面（同意、名字與簽名、複製加購包、建立語氣範例都在那裡做）。
+	private void StartAiSetup(string pack)
+	{
+		string pwsh = Path.Combine(target, "runtime\\pwsh\\pwsh.exe");
+		string script = Path.Combine(target, "local_ai\\setup.ps1");
+		string args = "--headless \"" + pwsh + "\" -NoProfile -STA -ExecutionPolicy Bypass -File \"" + script + "\"";
+		if (pack != null) args += " -PackSource \"" + pack + "\"";
+		ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "conhost.exe"), args);
+		psi.WorkingDirectory = Path.Combine(target, "local_ai");
+		psi.UseShellExecute = false;
+		Process.Start(psi);
+	}
+
+	private string AiLink()
+	{
+		try
+		{
+			Desk.Link(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Path.Combine(target, "local_ai\\AI語氣回信設定.cmd"), "AI語氣回信設定.lnk", Path.Combine(target, "assets\\icons\\secretary.ico"));
+			return "";
+		}
+		catch
+		{
+			return "\nAI語氣回信設定 捷徑未建立。";
+		}
+	}
+
+	// -------------------------------------------
+
+	private async void Repair()
+	{
+		busy = true;
+		try
+		{
+			Controls.Clear();
+			Desk.Text(this, "升級至同仁版 " + Ver.Version, 32, 55, true);
+			Desk.Text(this, "正在核對程式與 Outlook 資料夾，請稍候。", 105, 80, false);
+			bool enabled = MessageBox.Show("要啟用案件追蹤、提醒及主管早報嗎？啟用後會比對本人寄件、在本機學習，並建立 AI秘書早報。選否仍保留原寄件學習設定。", "同仁版 " + Ver.Version + " · 選用功能", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+			string pack = FindPack();
+			bool hasAi = File.Exists(Path.Combine(target, "local_ai\\tone\\user.json"));
+			bool wantAi = false;
+			if (!hasAi && (pack != null || PackInstalled()))
+			{
+				wantAi = MessageBox.Show("要設定 AI 語氣回信嗎？\n\nAI 會用你自己寄出的信學你的語氣，把一般回覆草稿改寫得像你寫的。全部在本機執行，不上傳。\n選是，更新完成後會開啟設定畫面，由你勾選同意後才會讀取寄件備份。", "同仁版 " + Ver.Version + " · AI 語氣回信（選用）", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) == DialogResult.Yes;
+			}
+			await Task.Run(() => Upgrade(target, enabled));
+			Register();
+			string notes = await CheckFolder();
+			if (pack != null || PackInstalled()) notes += AiLink();
+			MessageBox.Show("已更新至 " + Ver.Version + "，保留帳戶與紀錄。" + notes + "\n請用原捷徑開啟 RUN_5。");
+			if (wantAi) StartAiSetup(pack);
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show("未能完成更新。\n" + ex.Message);
+		}
+		busy = false;
+		Close();
+	}
+
+	private static string B(bool b)
+	{
+		return b ? "true" : "false";
+	}
+
+	public static void Unpack(string path, string settings)
+	{
+		if (Directory.Exists(path) || File.Exists(path))
+		{
+			throw new Exception("安裝位置已存在，已保留原資料。");
+		}
+		string tmp = path + ".install-" + Guid.NewGuid().ToString("N");
+		string prefix = Path.GetFullPath(tmp) + Path.DirectorySeparatorChar;
+		Directory.CreateDirectory(tmp);
+		using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("team.zip"))
+		using (ZipArchive zip = new ZipArchive(stream, ZipArchiveMode.Read))
+		{
+			foreach (ZipArchiveEntry entry in zip.Entries)
+			{
+				string full = Path.GetFullPath(Path.Combine(tmp, entry.FullName));
+				if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || entry.FullName.Contains(":"))
+				{
+					throw new Exception("路徑核對失敗");
+				}
+				Directory.CreateDirectory(Path.GetDirectoryName(full));
+				if (entry.Name.Length > 0)
+				{
+					entry.ExtractToFile(full);
+				}
+			}
+		}
+		Directory.CreateDirectory(Path.Combine(tmp, "work"));
+		Directory.CreateDirectory(Path.Combine(tmp, "phase6d\\queue"));
+		File.WriteAllText(Path.Combine(tmp, "phase5\\settings.json"), settings);
+		AddTools(tmp);
+		Directory.Move(tmp, path);
+	}
+
+	private string AppPath()
+	{
+		return Path.Combine(target, "RUN_5.exe");
+	}
+
+	private void Page(int n)
+	{
+		step = n;
+		Controls.Clear();
+		switch (n)
+		{
+		case 0:
+			Desk.Text(this, "1 / 3   Outlook AI 秘書 · 同仁版 " + Ver.Version, 18, 48, true);
+			Desk.Text(this, Ver.Changes, 76, 124, false);
+			Desk.Text(this, "限 Windows x64 及已登入的 Classic Outlook。僅安裝於目前使用者帳戶，無需管理員權限。", 208, 62, false);
+			Desk.Text(this, "讀取預設信箱的新信與附件，在本機分析並建立草稿。請遵守公司規定，核對收件人及附件後自行寄出。", 275, 68, false);
+			Desk.Text(this, "安裝位置\n%LOCALAPPDATA%\\OutlookAIManager", 348, 63, false);
+			Controls.Add(agree);
+			next = Desk.Btn(this, "下一步", 315, 473, 153);
+			next.Enabled = agree.Checked;
+			next.Click += (s, e) => Page(1);
+			break;
+		case 1:
+			Desk.Text(this, "2 / 3   選擇監控範圍", 20, 45, true);
+			Desk.Text(this, "預設只監控收件匣新信。勾選「案件追蹤」會一併啟用本人寄件比對，資料僅在本機分析。", 74, 60, false);
+			foreach (CheckBox c in new CheckBox[] { all, labels, learning, tracking, history, aut, desktop, launch }) Controls.Add(c);
+			Desk.Text(this, "安裝時會建立或沿用「AI秘書」。選用追蹤另建「AI秘書早報」。", 408, 59, false);
+			back = Desk.Btn(this, "上一步", 24, 473, 117);
+			back.Click += (s, e) => Page(0);
+			next = Desk.Btn(this, "下一步", 315, 473, 153);
+			next.Click += (s, e) => Page(2);
+			break;
+		case 2:
+		{
+			Desk.Text(this, "3 / 3   AI 語氣回信（選用）", 20, 45, true);
+			Desk.Text(this, "AI 會用你自己寄出的信學你的語氣，把一般回覆草稿改寫得像你寫的。全部在這台電腦上執行，不連網、不上傳；草稿一樣由你核對後手動寄出。", 74, 84, false);
+			string pack = FindPack();
+			double ram = RamGB();
+			Controls.Add(ai);
+			if (pack == null)
+			{
+				ai.Checked = false;
+				ai.Enabled = false;
+				Desk.Text(this, "沒有找到「" + PackName + "」資料夾（約 4.7 GB，請放在安裝檔旁邊）。不裝也可以正常使用，回覆草稿用原本的範本；之後可從開始功能表的「AI語氣回信設定」再設定。", 200, 110, false);
+			}
+			else
+			{
+				ai.Enabled = true;
+				Desk.Text(this, "已找到 AI 加購包：\n" + pack + "\n安裝完成後會開啟設定畫面，由你勾選同意、核對名字與簽名後，才會讀取寄件備份（最近 6 個月、最多 2,000 封）。", 200, 110, false);
+				if (ram < 15.5)
+				{
+					Label w = Desk.Text(this, "這台電腦記憶體 " + ram + " GB，低於建議的 16 GB。仍可自行選擇啟用，但每封回信可能要 30 秒以上，AI 寫信時 Outlook 和 Excel 偶爾會變慢；記憶體不夠時會自動改用範本草稿。", 318, 90, false);
+					w.ForeColor = System.Drawing.Color.DarkRed;
+				}
+			}
+			back = Desk.Btn(this, "上一步", 24, 473, 117);
+			back.Click += (s, e) => Page(1);
+			next = Desk.Btn(this, "安裝", 315, 473, 153);
+			next.Click += (s, e) => Install();
+			break;
+		}
+		}
+	}
+
+	private async void Install()
+	{
+		if (busy) return;
+		if (!Environment.Is64BitOperatingSystem || Type.GetTypeFromProgID("Outlook.Application") == null)
+		{
+			MessageBox.Show("未偵測到傳統版 Outlook。請先確認 Classic Outlook 已安裝，再重新執行。");
+			return;
+		}
+		if (Directory.Exists(target))
+		{
+			MessageBox.Show("安裝位置已存在，不會覆蓋現有設定。");
+			return;
+		}
+		busy = true;
+		foreach (Control c in Controls) c.Enabled = false;
+		next.Text = "安裝中…";
+		string cfg = "{\"teamMode\":true,\"store\":\"\",\"routes\":{},\"labels\":" + B(labels.Checked) + ",\"caseTracking\":" + B(tracking.Checked) + ",\"learning\":" + B(learning.Checked) + ",\"history\":" + B(history.Checked) + ",\"allFolders\":" + B(all.Checked) + "}";
+		string pack = FindPack();
+		bool wantAi = ai.Checked && ai.Enabled && pack != null;
+		try
+		{
+			await Task.Run(() => Unpack(target, cfg));
+			Register();
+			next.Text = "核對信箱中…";
+			string notes = await CheckFolder();
+			try { Desk.Link(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppPath()); }
+			catch { notes += "\n開始選單捷徑未建立。"; }
+			if (desktop.Checked)
+			{
+				try { Desk.Link(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppPath()); }
+				catch { notes += "\n桌面捷徑未建立。"; }
+			}
+			if (aut.Checked)
+			{
+				try { Desk.Auto(AppPath(), true); }
+				catch { notes += "\n登入時啟動未設定。"; }
+			}
+			if (pack != null) notes += AiLink();
+			busy = false;
+			MessageBox.Show("同仁版 " + Ver.Version + " 安裝完成。請使用 RUN_5.exe 開啟，關閉視窗後仍會在通知區域執行。\n" + target + notes + (wantAi ? "\n\n接著會開啟 AI 語氣回信設定畫面。" : ""));
+			if (launch.Checked)
+			{
+				ProcessStartInfo psi = new ProcessStartInfo(AppPath());
+				psi.WorkingDirectory = target;
+				Process.Start(psi);
+			}
+			if (wantAi) StartAiSetup(pack);
+			Close();
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show("請檢查安裝位置、磁碟空間及公司執行原則。\n" + ex.Message);
+			busy = false;
+			Close();
+		}
+	}
+
+	public Setup()
+	{
+		Desk.Style(this, "Outlook AI 秘書 · 同仁版 " + Ver.Version, 535);
+		agree = Desk.Choice(this, "我同意建立 AI秘書 資料夾、郵件摘要及草稿", 418, false);
+		agree.CheckedChanged += (s, e) => { if (step == 0) next.Enabled = agree.Checked; };
+		all = Desk.Choice(this, "一併監控預設信箱的其他業務資料夾", 134, false);
+		labels = Desk.Choice(this, "允許在原信加上業務分類標籤", 170, false);
+		learning = Desk.Choice(this, "比對本人寄件備份與草稿，在本機學習寫信習慣", 206, false);
+		tracking = Desk.Choice(this, "案件追蹤、提醒及 AI秘書早報（含寄件比對）", 240, false);
+		tracking.CheckedChanged += (s, e) => { if (tracking.Checked) learning.Checked = true; };
+		learning.CheckedChanged += (s, e) => { if (!learning.Checked) tracking.Checked = false; };
+		history = Desk.Choice(this, "唯讀回查監控範圍近一年的詢價及附件", 274, false);
+		aut = Desk.Choice(this, "登入 Windows 後自動啟動並縮至通知區域", 306, false);
+		desktop = Desk.Choice(this, "建立桌面捷徑", 338, true);
+		launch = Desk.Choice(this, "完成後立即啟動監控", 370, true);
+		ai = Desk.Choice(this, "安裝完成後開啟 AI 語氣回信設定", 166, true);
+		FormClosing += (s, a) => { if (busy) a.Cancel = true; };
+		Page(0);
+	}
+
+	[STAThread]
+	private static void Main()
+	{
+		Application.EnableVisualStyles();
+		Application.SetCompatibleTextRenderingDefault(false);
+		Setup f = new Setup();
+		if (File.Exists(f.AppPath()))
+		{
+			DialogResult r = MessageBox.Show("已安裝同仁版。請先結束 RUN_5。\n\n" + Ver.Changes + "\n\n是：升級至 " + Ver.Version + "，保留資料並備份舊版。\n否：直接開啟 RUN_5。\n取消：離開。", "Outlook AI 秘書 " + Ver.Version, MessageBoxButtons.YesNoCancel);
+			if (r == DialogResult.Yes)
+			{
+				f.Shown += (s, e) => f.Repair();
+				Application.Run(f);
+			}
+			else if (r == DialogResult.No)
+			{
+				Process.Start(f.AppPath());
+			}
+		}
+		else
+		{
+			Application.Run(f);
+		}
+	}
+}

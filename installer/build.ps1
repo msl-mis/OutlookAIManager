@@ -1,0 +1,87 @@
+param(
+    # 1.2 安裝檔：取它內嵌的 team.zip 當底（內含 runtime、RUN_5.exe、ACadSharp.dll 等不進版控的檔案）
+    [string]$BaseSetup='D:\Peggy.MSL\Desktop\OutlookAI-Team-1.2-x64\OutlookAI-Setup-1.2.exe',
+    [string]$Out='D:\Claude\OutlookAI-Team-1.3-x64',
+    [string]$Version='1.3'
+)
+# 產生同仁版安裝檔：OutlookAI-Setup-<版本>.exe（內含 Uninstall.exe）。只用 Windows 內建的 C# 編譯器。
+# 程式檔取自這個 git 庫目前的版本（工作目錄需乾淨）。AI 加購包不包進安裝檔，請另外放在安裝檔旁的「AI加購包」。
+$ErrorActionPreference='Stop'
+$repo=Split-Path $PSScriptRoot -Parent
+$csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$work=Join-Path $repo "work\build-$Version"
+Push-Location $repo
+try{
+    if(git status --porcelain){throw '工作目錄有未提交的變更，請先提交。'}
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+    $stage=Join-Path $work 'stage'
+    New-Item -ItemType Directory -Force $stage|Out-Null
+    Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
+
+    # 1. 1.2 的 team.zip 當底
+    $asm=[Reflection.Assembly]::LoadFile($BaseSetup)
+    $base=Join-Path $work 'base.zip'
+    $s=$asm.GetManifestResourceStream('team.zip');$f=[IO.File]::Create($base);$s.CopyTo($f);$f.Close();$s.Close()
+    [IO.Compression.ZipFile]::ExtractToDirectory($base,$stage)
+
+    # 2. 蓋上這個庫的程式檔（安裝程式原始碼、說明文件與另行內嵌的檔案除外）
+    $skip='^(README\.md|\.gitignore|installer/.*|FolderInit\.ps1|使用說明(-1\.[12])?\.txt|使用說明-1\.3\.txt)$'
+    foreach($rel in (git -c core.quotepath=false ls-files)){
+        if($rel -match $skip){continue}
+        $to=Join-Path $stage $rel
+        New-Item -ItemType Directory -Force (Split-Path $to)|Out-Null
+        Copy-Item -LiteralPath (Join-Path $repo $rel) $to -Force
+    }
+    Get-ChildItem $stage -Recurse -Directory -Filter __pycache__|Remove-Item -Recurse -Force
+    Remove-Item (Join-Path $stage '使用說明.txt') -ErrorAction SilentlyContinue
+
+    # 3. 版本核對用的雜湊
+    $sha={param($p)(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash}
+    $run5=& $sha (Join-Path $stage 'RUN_5.exe')
+    $start=& $sha (Join-Path $stage 'phase5\start.ps1')
+    $changes='新增　AI 語氣回信（選用）：用本人寄出的信學語氣，改寫一般回覆草稿。\n保留　1.2 的案件追蹤、追問與回覆草稿、提醒及早報。\n保留　人工寄出、附件核對及原有設定。'
+    @"
+// 由 installer\build.ps1 產生，請勿手改。
+internal static class Ver
+{
+	public const string Version = "$Version";
+	public const string Changes = "$changes";
+	public const string Run5Sha = "$run5";
+	public const string StartSha = "$start";
+	// 可升級的舊版（RUN_5.exe 與 phase5\start.ps1 的雜湊）：1.1、1.2、本版
+	public static readonly string[][] Upgradable = {
+		new string[] { "1B8E53114534D720F233330807F3475CD9FD3133CECA821A31BAFA691CB38178", "0D920BB3BCB59630CDFE5674543B2265D35F5D6914AE0541C4DAECFA46FB7B23" },
+		new string[] { "8D5BACC4B4E9C908993D409C6B5CF1590AAC4BBC24AA104377AE54E0B84FD04B", "4B8FE14B1AB21BD4E97B89F936F629014B32E8784520CBF9E6D13AE61AE7B792" },
+		new string[] { "$run5", "$start" }
+	};
+}
+"@|Set-Content (Join-Path $work 'Ver.cs') -Encoding utf8
+
+    # 4. 解除安裝用的程式清單（雜湊相符才刪），含另行內嵌的 FolderInit.ps1 與使用說明
+    $guide=Join-Path $repo "使用說明-$Version.txt"
+    $extra=@{'FolderInit.ps1'=(Join-Path $repo 'FolderInit.ps1');"使用說明-$Version.txt"=$guide}
+    $lines=foreach($file in Get-ChildItem $stage -Recurse -File){
+        "$((& $sha $file.FullName).ToLowerInvariant()) $([IO.Path]::GetRelativePath($stage,$file.FullName).Replace('\','/'))"
+    }
+    $lines+=foreach($k in $extra.Keys){"$((& $sha $extra[$k]).ToLowerInvariant()) $k"}
+    [IO.File]::WriteAllLines((Join-Path $work 'program.lst'),[string[]]$lines,[Text.UTF8Encoding]::new($false))
+
+    # 5. team.zip
+    $zip=Join-Path $work 'team.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
+
+    # 6. 編譯 Uninstall.exe 與安裝檔
+    $refs='/r:System.dll','/r:System.Core.dll','/r:Microsoft.CSharp.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll'
+    $icon=Join-Path $repo 'assets\icons\secretary.ico'
+    & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/win32icon:$icon" "/out:$work\Uninstall.exe" $refs "/resource:$work\program.lst,program.lst" (Join-Path $PSScriptRoot 'Remove.cs')
+    if($LASTEXITCODE){throw 'Uninstall.exe 編譯失敗'}
+    New-Item -ItemType Directory -Force $Out|Out-Null
+    $exe=Join-Path $Out "OutlookAI-Setup-$Version.exe"
+    & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/win32icon:$icon" "/out:$exe" $refs '/r:System.Web.Extensions.dll' '/r:System.IO.Compression.dll' '/r:System.IO.Compression.FileSystem.dll' '/r:Microsoft.VisualBasic.dll' `
+        "/resource:$zip,team.zip" "/resource:$work\Uninstall.exe,remove" "/resource:$(Join-Path $repo 'FolderInit.ps1'),folder" "/resource:$guide,guide" `
+        (Join-Path $PSScriptRoot 'Setup.cs') (Join-Path $PSScriptRoot 'Desk.cs') (Join-Path $work 'Ver.cs')
+    if($LASTEXITCODE){throw '安裝檔編譯失敗'}
+    Copy-Item (Join-Path $repo "$Version版更新說明.txt") $Out -Force
+    "完成：$exe（$([math]::Round((Get-Item $exe).Length/1MB)) MB）"
+    "start.ps1 $start"
+}finally{Pop-Location}
