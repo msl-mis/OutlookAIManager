@@ -36,8 +36,30 @@ try{
     Get-ChildItem $stage -Recurse -Directory -Filter __pycache__|Remove-Item -Recurse -Force
     Remove-Item (Join-Path $stage '使用說明.txt') -ErrorAction SilentlyContinue
 
-    # 3. 版本核對用的雜湊
+    # 3. 重新編譯 RUN_5.exe（畫面顯示本版版號）。舊的 RUN_5.exe 雜湊留給升級核對用。
     $sha={param($p)(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash}
+    $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    $icon=Join-Path $repo 'assets\icons\secretary.ico'
+    $oldRun5=& $sha (Join-Path $stage 'RUN_5.exe')
+    $nums=($Version.Split('.')+@('0','0','0'))[0..3] -join '.'
+    @"
+// 由 installer\build.ps1 產生，請勿手改。
+using System.Reflection;
+[assembly: AssemblyTitle("Outlook AI 秘書 同仁版 $Version")]
+[assembly: AssemblyProduct("Outlook AI 秘書 同仁版 $Version")]
+[assembly: AssemblyInformationalVersion("$Version")]
+[assembly: AssemblyFileVersion("$nums")]
+[assembly: AssemblyVersion("$nums")]
+internal static class RunVer
+{
+	public const string Version = "$Version";
+}
+"@|Set-Content (Join-Path $work 'RunVer.cs') -Encoding utf8
+    & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/win32icon:$icon" "/out:$(Join-Path $stage 'RUN_5.exe')" /r:System.dll /r:System.Core.dll /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+        (Join-Path $PSScriptRoot 'run5\Tray.cs') (Join-Path $PSScriptRoot 'run5\Desk.cs') (Join-Path $work 'RunVer.cs')
+    if($LASTEXITCODE){throw 'RUN_5.exe 編譯失敗'}
+
+    # 4. 版本核對用的雜湊
     $run5=& $sha (Join-Path $stage 'RUN_5.exe')
     $start=& $sha (Join-Path $stage 'phase5\start.ps1')
     $changes='新增　AI 語氣回信（選用）：用本人寄出的信學語氣，改寫一般回覆草稿。\n保留　1.2 的案件追蹤、追問與回覆草稿、提醒及早報。\n保留　人工寄出、附件核對及原有設定。'
@@ -49,16 +71,17 @@ internal static class Ver
 	public const string Changes = "$changes";
 	public const string Run5Sha = "$run5";
 	public const string StartSha = "$start";
-	// 可升級的舊版（RUN_5.exe 與 phase5\start.ps1 的雜湊）：1.1、1.2、本版
+	// 可升級的舊版（RUN_5.exe 與 phase5\start.ps1 的雜湊）：1.1、1.2、沿用舊 RUN_5 的同版、本版
 	public static readonly string[][] Upgradable = {
 		new string[] { "1B8E53114534D720F233330807F3475CD9FD3133CECA821A31BAFA691CB38178", "0D920BB3BCB59630CDFE5674543B2265D35F5D6914AE0541C4DAECFA46FB7B23" },
 		new string[] { "8D5BACC4B4E9C908993D409C6B5CF1590AAC4BBC24AA104377AE54E0B84FD04B", "4B8FE14B1AB21BD4E97B89F936F629014B32E8784520CBF9E6D13AE61AE7B792" },
+		new string[] { "$oldRun5", "$start" },
 		new string[] { "$run5", "$start" }
 	};
 }
 "@|Set-Content (Join-Path $work 'Ver.cs') -Encoding utf8
 
-    # 4. 解除安裝用的程式清單（雜湊相符才刪），含另行內嵌的 FolderInit.ps1 與使用說明
+    # 5. 解除安裝用的程式清單（雜湊相符才刪），含另行內嵌的 FolderInit.ps1 與使用說明
     $guide=Join-Path $repo "使用說明-$Version.txt"
     $extra=@{'FolderInit.ps1'=(Join-Path $repo 'FolderInit.ps1');"使用說明-$Version.txt"=$guide}
     $lines=foreach($file in Get-ChildItem $stage -Recurse -File){
@@ -67,11 +90,11 @@ internal static class Ver
     $lines+=foreach($k in $extra.Keys){"$((& $sha $extra[$k]).ToLowerInvariant()) $k"}
     [IO.File]::WriteAllLines((Join-Path $work 'program.lst'),[string[]]$lines,[Text.UTF8Encoding]::new($false))
 
-    # 5. team.zip
+    # 6. team.zip
     $zip=Join-Path $work 'team.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
 
-    # 6. 編譯 Uninstall.exe 與安裝檔
+    # 7. 編譯 Uninstall.exe 與安裝檔
     $refs='/r:System.dll','/r:System.Core.dll','/r:Microsoft.CSharp.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll'
     $icon=Join-Path $repo 'assets\icons\secretary.ico'
     & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/win32icon:$icon" "/out:$work\Uninstall.exe" $refs "/resource:$work\program.lst,program.lst" (Join-Path $PSScriptRoot 'Remove.cs')
