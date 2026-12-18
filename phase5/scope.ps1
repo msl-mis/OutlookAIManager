@@ -155,6 +155,8 @@ function Resolve-AiDestination {
         try{foreach($search in $inbox.Store.GetSearchFolders()){$skip[$search.EntryID]=$true}}catch{}
         $choices=[Collections.Generic.List[object]]::new()
         Find-AiDestination $root $choices $skip
+        # 有多個時，沿用信箱最上層那個（安裝程式預設建在這裡）；最上層沒有或不只一個才請使用者核對。
+        if($choices.Count -gt 1){$top=@($choices|Where-Object{$_.Parent.EntryID -eq $root.EntryID});if($top.Count -eq 1){$choices=[Collections.Generic.List[object]]::new();$choices.Add($top[0])}}
         if($choices.Count -gt 1){$script:step='找到多個 AI秘書 資料夾，請核對';throw 'ambiguous'}
         if($choices.Count -eq 1){$dest=$choices[0]}
         else{$dest=$root.Folders.Add('AI秘書',6)}

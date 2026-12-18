@@ -152,7 +152,51 @@ internal class Remove
 		}
 	}
 
-	private static void Go()
+	// 選用：把 Outlook 裡的「AI秘書」「AI秘書早報」資料夾移到「刪除的郵件」（可從那裡救回）。
+	// 只刪 progress.json 記錄的那兩個資料夾，且名稱必須相符。
+	private static string RemoveMailFolders()
+	{
+		string progress = Path.Combine(Root, "phase5\\progress.json");
+		if (!File.Exists(progress)) return "\n沒有找到資料夾紀錄，Outlook 資料夾未變動。";
+		string text = File.ReadAllText(progress);
+		object app = Activator.CreateInstance(Type.GetTypeFromProgID("Outlook.Application"));
+		object ns = Call(app, "GetNamespace", "MAPI");
+		string note = "";
+		foreach (string[] f in new string[][] { new string[] { "briefFolder", "AI秘書早報" }, new string[] { "aiDraftFolder", "AI秘書" } })
+		{
+			string id = Field(text, f[0]);
+			if (id == null) continue;
+			try
+			{
+				object folder = Call(ns, "GetFolderFromID", id);
+				if ((string)folder.GetType().InvokeMember("Name", BindingFlags.GetProperty, null, folder, null) != f[1])
+				{
+					note += "\n「" + f[1] + "」已改名，未刪除。";
+					continue;
+				}
+				Call(folder, "Delete");
+				note += "\n「" + f[1] + "」已移到「刪除的郵件」。";
+			}
+			catch
+			{
+				note += "\n「" + f[1] + "」找不到或無法刪除，未變動。";
+			}
+		}
+		return note;
+	}
+
+	private static string Field(string json, string name)
+	{
+		System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(json, "\"" + name + "\"\\s*:\\s*\"([0-9A-Fa-f]+)\"");
+		return m.Success ? m.Groups[1].Value : null;
+	}
+
+	private static object Call(object o, string method, params object[] args)
+	{
+		return o.GetType().InvokeMember(method, BindingFlags.InvokeMethod, null, o, args);
+	}
+
+	private static void Go(bool mailFolders)
 	{
 		CheckPath(Root, Exe);
 		if (!Same(Hash(Exe), Hash(Application.ExecutablePath)))
@@ -182,9 +226,11 @@ internal class Remove
 		if (Directory.Exists(kept)) throw new Exception("請稍後重試。");
 		string lockPath = Path.Combine(Root, "phase3\\session.lock");
 		CheckPath(Root, lockPath);
+		string folderNote = "";
 		using (File.Exists(lockPath) ? File.Open(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None) : null)
 		{
 			List<string> files = Files(Root);
+			if (mailFolders) { try { folderNote = RemoveMailFolders(); } catch { folderNote = "\nOutlook 無法連線，AI秘書 資料夾未變動。"; } }
 			RemoveLinks();
 			RemoveTone(Root);
 			DeleteListed(Root, files);
@@ -193,7 +239,7 @@ internal class Remove
 		string copy = Path.Combine(kept, "Uninstall.exe");
 		if (Same(Hash(copy), Hash(Application.ExecutablePath))) File.Delete(copy);
 		Registry.CurrentUser.DeleteSubKey(Reg, false);
-		MessageBox.Show("已解除安裝。Outlook 郵件、草稿與 AI秘書 資料夾均未變動。\nAI 語氣範例與 AI 模型已刪除。\n本機設定、紀錄和其他保留檔案位於\n" + kept, "Outlook AI 秘書");
+		MessageBox.Show("已解除安裝。" + (mailFolders ? folderNote.TrimStart('\n') : "Outlook 郵件、草稿與 AI秘書 資料夾均未變動。") + "\nAI 語氣範例與 AI 模型已刪除。\n本機設定、紀錄和其他保留檔案位於\n" + kept, "Outlook AI 秘書");
 	}
 
 	[STAThread]
@@ -201,7 +247,7 @@ internal class Remove
 	{
 		try
 		{
-			if (args.Length == 2 && args[0] == "/finish")
+			if (args.Length >= 2 && args[0] == "/finish")
 			{
 				int pid = int.Parse(args[1]);
 				try
@@ -209,18 +255,19 @@ internal class Remove
 					if (!Process.GetProcessById(pid).WaitForExit(15000)) throw new Exception("解除安裝程式尚未退出。");
 				}
 				catch (ArgumentException) { }
-				Go();
+				Go(args.Length == 3 && args[2] == "/folders");
 				return;
 			}
 			if (!Same(Application.ExecutablePath, Exe))
 			{
 				throw new Exception("請從 Windows 已安裝的應用程式執行。");
 			}
-			if (MessageBox.Show("請先在信封圖示選「結束 RUN_5」。\n\n要移除同仁版程式、捷徑及登入啟動設定嗎？\nAI 語氣範例與 AI 模型會刪除，其他本機資料另存保留。Outlook 中的郵件、草稿與 AI秘書 資料夾均會保留。", "解除安裝 Outlook AI 秘書", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+			if (MessageBox.Show("請先在信封圖示選「結束 RUN_5」。\n\n要移除同仁版程式、捷徑及登入啟動設定嗎？\nAI 語氣範例與 AI 模型會刪除，其他本機資料另存保留。Outlook 中的郵件與草稿不受影響。", "解除安裝 Outlook AI 秘書", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
 			{
+				bool folders = MessageBox.Show("要一併刪除 Outlook 裡的「AI秘書」和「AI秘書早報」資料夾嗎？\n\n裡面還沒寄出的草稿會一起移到「刪除的郵件」，需要時可以從那裡救回。\n選「否」會保留資料夾，之後重新安裝會直接沿用。", "解除安裝 Outlook AI 秘書", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 				string tmp = Path.Combine(Path.GetTempPath(), "Run5-Remove-" + Guid.NewGuid().ToString("N") + ".exe");
 				File.Copy(Exe, tmp, false);
-				ProcessStartInfo psi = new ProcessStartInfo(tmp, "/finish " + Process.GetCurrentProcess().Id);
+				ProcessStartInfo psi = new ProcessStartInfo(tmp,"/finish " + Process.GetCurrentProcess().Id + (folders ? " /folders" : ""));
 				psi.WorkingDirectory = Path.GetTempPath();
 				psi.UseShellExecute = false;
 				Process.Start(psi);
