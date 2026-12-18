@@ -1,0 +1,37 @@
+# --- 大型執行環境與第三方二進位檔（由安裝檔提供，不進版控） ---
+runtime/
+*.exe
+*.dll
+*.gguf
+__pycache__/
+*.pyc
+
+# --- Outlook 記錄與暫存 ---
+work/
+*.etl
+*.log
+*.lock
+*.tmp
+
+# --- 個人郵件資料與執行狀態（每台電腦各自產生，含郵件內容摘要） ---
+*.sqlite3
+*.bin
+**/daily/
+local_ai/tone/pool.bin
+phase3/local.json
+phase5/progress.json
+phase5/health.json
+phase5/settings.json
+phase5/preferences.json
+phase5/tray-status.txt
+phase7f/cursor.json
+phase7f/preferences.json
+phase7f/個人化觀察.txt
+phase7f/早報預覽.html
+phase7f/最新案件日報.txt
+
+# --- 憑證與金鑰（以防萬一） ---
+.env
+*.pfx
+*.pem
+*.key
