@@ -129,6 +129,8 @@ def decide(row,style=None):
     no_reply=match(r'無需回[覆復]|不必回[覆復]|不用回[覆復]|請勿回[覆復]|no (?:reply|response) (?:needed|required)|do not reply|no need to reply',body)
     clear=match(r'無需(?:任何)?處理|不需採取行動|毋須處理|no action (?:is )?(?:needed|required)|no further action|for information only|僅供知悉',body)
     reduced=re.sub(r'無需(?:任何)?處理|不需採取行動|毋須處理|無需回[覆復]|不必回[覆復]|不用回[覆復]|請勿回[覆復]|no (?:reply|response) (?:needed|required)|do not reply|no need to reply|no action (?:is )?(?:needed|required)|no further action|for information only|僅供知悉','',body,flags=re.I)
+    # 網址裡的 ? 和描述性的「是否」不算詢問（例如報告寫「待確認是否設為隱藏」）
+    reduced=re.sub(r'https?://\S+|www\.\S+|(?:待|再|先|需|要)?確認是否|看看?是否|判斷是否|評估是否|檢查是否|不確定是否|不知是否','',reduced,flags=re.I)
     ask=match(r'[?？]|請|麻煩|煩請|可否|能否|是否|需要.{0,5}(確認|提供|協助)|盡快|務必|截止|\b(please|kindly|pls|could you|can you|would you|we need|need your|let us know|must|by tomorrow|deadline|action required|confirm|advise|send us|provide)\b',reduced)
     rfq=match(r'詢價|询价|請.{0,6}報價|索取報價|\bRFQ\b|(?:PLEASE|PLS|KINDLY|YOU|REQUEST FOR|NEED A).{0,18}\b(?:QUOTE|QUOTATION|PRICING|PRICE)\b',body)
     tech=match(r'工程|圖面|圖紙|規格|打樣|可行性|樣品|客製|新開發|新產品|新案|\b(?:drawing[s]?|engineering|specs?|specifications?|samples?|feasibility|custom|prototype|new product)\b',body)
@@ -155,6 +157,10 @@ def decide(row,style=None):
         return finish('內部來信指出交期資訊仍未回覆，建議向生管追蹤，先確認是否已有後續回信','轉發','生管')
     if quality and not (ask or forward or match(quality_pattern,body)):
         return finish('僅主旨提到品質，請核對本次要求')
+    # 報告、分析、週報、電子報這類知會信：沒有直接要你回覆或確認，就不擬回覆草稿（報告裡常引用標題，單獨的問號不算）
+    report=match(r'報告|週報|周報|月報|日報|簡報|分析|健檢|摘要|會議記錄|紀要|電子報|公告|通知|newsletter|report|digest|summary|minutes|FYI',sl)
+    direct=match(r'請.{0,6}(?:回覆|回复|回信|確認|告知|提供|協助|核准|批准|簽核|回報)|麻煩|煩請|可否|能否|\b(?:please|kindly|could you|can you|would you|let us know|confirm|advise|action required)\b',reduced)
+    if report and not (direct or rfq or quality or forward):return finish('看起來是報告或知會，沒有直接要求回覆')
     if not (ask or rfq or quality or forward):return finish('沒有明確請求，不能由主旨、致謝或附件推定結案')
     teams=[t for hit,t in ((tech,'工程'),(quality,'品保'),(ship,'生管')) if hit]
     if quality and match(r'客[訴诉]|客[戶户]抱怨|不良|瑕疵|缺陷|(?:品[質质]|质量)(?:異常|异常|問題|问题)|\b(?:complaints?|defects?|RMA|8D|quality issues?)\b',body+('\n'+sl if ask else '')):
