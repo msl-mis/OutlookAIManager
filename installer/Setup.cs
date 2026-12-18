@@ -140,18 +140,19 @@ internal class Setup : Form
 	{
 		if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0 || Sha(Path.Combine(dir, "RUN_5.exe")) != Ver.Run5Sha || Sha(Path.Combine(dir, "phase5\\start.ps1")) != Ver.StartSha)
 		{
-			throw new Exception("無法核實同仁版程式，未覆蓋設定。");
+			throw new Exception("無法核實程式檔，未覆蓋設定。");
 		}
 		Extra(dir, "Uninstall.exe", "remove");
 		Extra(dir, "FolderInit.ps1", "folder");
-		Extra(dir, "使用說明-" + Ver.Version + ".txt", "guide");
+		Extra(dir, "使用說明.txt", "guide");
 	}
 
 	private void Register()
 	{
 		using (RegistryKey k = Registry.CurrentUser.CreateSubKey(reg))
 		{
-			k.SetValue("DisplayName", "Outlook AI 秘書 (RUN_5) " + Ver.Version);
+			k.SetValue("DisplayName", "Outlook AI 秘書");
+			k.SetValue("Publisher", "Outlook AI 秘書");
 			k.SetValue("DisplayVersion", Ver.Version);
 			k.SetValue("InstallLocation", target);
 			k.SetValue("UninstallString", "\"" + Path.Combine(target, "Uninstall.exe") + "\"");
@@ -185,7 +186,7 @@ internal class Setup : Form
 			switch (code)
 			{
 			case 0: return "\n已確認預設信箱有「AI秘書」郵件資料夾。";
-			case 15: why = "請先在通知區域結束 RUN_5。"; break;
+			case 15: why = "請先在通知區域結束 Outlook AI 秘書。"; break;
 			case 13: why = "發現多個 AI秘書 資料夾，請核對。"; break;
 			case 12: why = "目前預設信箱與已綁定帳戶不同或不適用。"; break;
 			case 11: why = "請開啟並登入 Classic Outlook。"; break;
@@ -207,14 +208,47 @@ internal class Setup : Form
 	// AI 加購包已複製到本機的大型檔案：升級時整個資料夾搬到新版，不逐檔複製。
 	private static readonly string[] Moved = { "local_ai\\bin", "local_ai\\models" };
 
+	private static HashSet<string> oldProgram;
+
+	// 讀舊版 Uninstall.exe 內嵌的 program.lst（雜湊 + 相對路徑），回傳仍與清單相符的舊程式檔完整路徑。
+	private static HashSet<string> OldProgramFiles(string root)
+	{
+		try
+		{
+			Assembly a = Assembly.ReflectionOnlyLoad(File.ReadAllBytes(Path.Combine(root, "Uninstall.exe")));
+			HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			using (Stream s = a.GetManifestResourceStream("program.lst"))
+			using (StreamReader r = new StreamReader(s, System.Text.Encoding.UTF8))
+			{
+				string line;
+				while ((line = r.ReadLine()) != null)
+				{
+					int sp = line.IndexOf(' ');
+					if (sp <= 0) continue;
+					string full = Path.GetFullPath(Path.Combine(root, line.Substring(sp + 1).Replace('/', '\\')));
+					if (!full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) continue;
+					if (string.Equals(Sha(full), line.Substring(0, sp), StringComparison.OrdinalIgnoreCase)) set.Add(full);
+				}
+			}
+			return set;
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
 	private static void Keep(string root, string src, string dest)
 	{
+		if (src == root) oldProgram = OldProgramFiles(root);
 		Safe(src);
 		foreach (string text in Directory.GetFiles(src))
 		{
 			Safe(text);
 			string name = Path.GetFileName(text);
-			if (name == "session.lock" || name == "settings.json" || name == "Uninstall.exe" || name.StartsWith("使用說明-1.")) continue;
+			if (name == "session.lock" || name == "settings.json" || name == "Uninstall.exe" || name == "run_5.cmd" || name.StartsWith("使用說明") || name.EndsWith("版更新說明.txt")) continue;
+			// 舊版的程式檔（列在舊 Uninstall.exe 的清單裡且未經修改）不帶到新版，只保留使用者資料。
+			if (oldProgram != null && oldProgram.Contains(text)) continue;
 			string to = Path.Combine(dest, name);
 			if (!File.Exists(to) || name == "local.json" || name == "calendar.json")
 			{
@@ -252,7 +286,7 @@ internal class Setup : Form
 			{
 				if (string.Equals(p.MainModule.FileName, Path.Combine(root, "RUN_5.exe"), StringComparison.OrdinalIgnoreCase))
 				{
-					throw new IOException("請先在通知區域結束 RUN_5。");
+					throw new IOException("請先在通知區域結束 Outlook AI 秘書。");
 				}
 			}
 			catch (Win32Exception) { }
@@ -270,7 +304,7 @@ internal class Setup : Form
 		Dictionary<string, object> settings = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(settingsPath));
 		if (!settings.ContainsKey("teamMode") || !object.Equals(settings["teamMode"], true))
 		{
-			throw new Exception("僅支援同仁版。");
+			throw new Exception("無法辨識原本安裝的版本，原檔案未變更。");
 		}
 		if (optin) settings["learning"] = true;
 		settings["caseTracking"] = optin;
@@ -378,27 +412,22 @@ internal class Setup : Form
 		try
 		{
 			Controls.Clear();
-			Desk.Text(this, "升級至同仁版 " + Ver.Version, 32, 55, true);
+			Desk.Text(this, "更新 Outlook AI 秘書", 32, 55, true);
 			Desk.Text(this, "正在核對程式與 Outlook 資料夾，請稍候。", 105, 80, false);
-			bool enabled = MessageBox.Show("要啟用案件追蹤、提醒及主管早報嗎？啟用後會比對本人寄件、在本機學習，並建立 AI秘書早報。選否仍保留原寄件學習設定。", "同仁版 " + Ver.Version + " · 選用功能", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+			bool enabled = MessageBox.Show("要啟用案件追蹤、提醒及主管早報嗎？啟用後會比對本人寄件、在本機學習，並建立 AI秘書早報。選否仍保留原寄件學習設定。", "Outlook AI 秘書 · 選用功能", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 			string pack = FindPack();
 			bool hasAi = File.Exists(Path.Combine(target, "local_ai\\tone\\user.json"));
 			bool wantAi = false;
 			if (!hasAi && (pack != null || PackInstalled()))
 			{
-				wantAi = MessageBox.Show("要設定 AI 語氣回信嗎？\n\nAI 會用你自己寄出的信學你的語氣，把一般回覆草稿改寫得像你寫的。全部在本機執行，不上傳。\n選是，更新完成後會開啟設定畫面，由你勾選同意後才會讀取寄件備份。", "同仁版 " + Ver.Version + " · AI 語氣回信（選用）", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) == DialogResult.Yes;
+				wantAi = MessageBox.Show("要設定 AI 語氣回信嗎？\n\nAI 會用你自己寄出的信學你的語氣，把一般回覆草稿改寫得像你寫的。全部在本機執行，不上傳。\n選是，更新完成後會開啟設定畫面，由你勾選同意後才會讀取寄件備份。", "Outlook AI 秘書 · AI 語氣回信（選用）", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) == DialogResult.Yes;
 			}
 			await Task.Run(() => Upgrade(target, enabled));
 			Register();
-			// 升級時補上既有捷徑的圖示（只改已存在的，不新建桌面捷徑）
-			foreach (Environment.SpecialFolder sf in new Environment.SpecialFolder[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory })
-			{
-				string dir = Environment.GetFolderPath(sf);
-				if (File.Exists(Path.Combine(dir, "Outlook AI 秘書 RUN_5.lnk"))) { try { Desk.Link(dir, AppPath()); } catch { } }
-			}
+			RenameLinks();
 			string notes = await CheckFolder();
 			if (pack != null || PackInstalled()) notes += AiLink();
-			MessageBox.Show("已更新至 " + Ver.Version + "，保留帳戶與紀錄。" + notes + "\n請用原捷徑開啟 RUN_5。");
+			MessageBox.Show("Outlook AI 秘書已更新，帳戶與紀錄都保留。" + notes + "\n請從桌面或開始功能表的「Outlook AI 秘書」開啟。");
 			if (wantAi) StartAiSetup(pack);
 		}
 		catch (Exception ex)
@@ -447,6 +476,31 @@ internal class Setup : Form
 		Directory.Move(tmp, path);
 	}
 
+	// 捷徑改名為「Outlook AI 秘書」：舊名「Outlook AI 秘書 RUN_5」且指向本程式的捷徑換成新名（桌面原本沒有就不新建）。
+	private void RenameLinks()
+	{
+		foreach (Environment.SpecialFolder sf in new Environment.SpecialFolder[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory })
+		{
+			try
+			{
+				string dir = Environment.GetFolderPath(sf);
+				string old = Path.Combine(dir, "Outlook AI 秘書 RUN_5.lnk");
+				bool had = File.Exists(Path.Combine(dir, "Outlook AI 秘書.lnk"));
+				if (File.Exists(old))
+				{
+					dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
+					if (string.Equals((string)shell.CreateShortcut(old).TargetPath, AppPath(), StringComparison.OrdinalIgnoreCase))
+					{
+						File.Delete(old);
+						had = true;
+					}
+				}
+				if (had || sf == Environment.SpecialFolder.Programs) Desk.Link(dir, AppPath());
+			}
+			catch { }
+		}
+	}
+
 	private string AppPath()
 	{
 		return Path.Combine(target, "RUN_5.exe");
@@ -459,7 +513,7 @@ internal class Setup : Form
 		switch (n)
 		{
 		case 0:
-			Desk.Text(this, "1 / 3   Outlook AI 秘書 · 同仁版 " + Ver.Version, 18, 48, true);
+			Desk.Text(this, "1 / 3   Outlook AI 秘書", 18, 48, true);
 			Desk.Text(this, Features, 76, 124, false);
 			Desk.Text(this, "限 Windows x64 及已登入的 Classic Outlook。僅安裝於目前使用者帳戶，無需管理員權限。", 208, 62, false);
 			Desk.Text(this, "讀取預設信箱的新信與附件，在本機分析並建立草稿。請遵守公司規定，核對收件人及附件後自行寄出。", 275, 68, false);
@@ -562,7 +616,7 @@ internal class Setup : Form
 			}
 			if (pack != null) notes += AiLink();
 			busy = false;
-			MessageBox.Show("同仁版 " + Ver.Version + " 安裝完成。請使用 RUN_5.exe 開啟，關閉視窗後仍會在通知區域執行。\n" + target + notes + (wantAi ? "\n\n接著會開啟 AI 語氣回信設定畫面。" : ""));
+			MessageBox.Show("Outlook AI 秘書安裝完成。請從桌面或開始功能表的「Outlook AI 秘書」開啟，關閉視窗後仍會在通知區域執行。\n" + target + notes + (wantAi ? "\n\n接著會開啟 AI 語氣回信設定畫面。" : ""));
 			if (launch.Checked)
 			{
 				ProcessStartInfo psi = new ProcessStartInfo(AppPath());
@@ -582,7 +636,7 @@ internal class Setup : Form
 
 	public Setup()
 	{
-		Desk.Style(this, "Outlook AI 秘書 · 同仁版 " + Ver.Version, 535);
+		Desk.Style(this, "Outlook AI 秘書 安裝（版本 " + Ver.Version + "）", 535);
 		agree = Desk.Choice(this, "我同意建立 AI秘書 資料夾、郵件摘要及草稿", 418, false);
 		agree.CheckedChanged += (s, e) => { if (step == 0) next.Enabled = agree.Checked; };
 		all = Desk.Choice(this, "一併監控預設信箱的其他業務資料夾", 134, false);
@@ -608,7 +662,7 @@ internal class Setup : Form
 		Setup f = new Setup();
 		if (File.Exists(f.AppPath()))
 		{
-			DialogResult r = MessageBox.Show("已安裝同仁版。請先結束 RUN_5。\n\n是：升級至 " + Ver.Version + "，保留資料並備份舊版。\n否：直接開啟 RUN_5。\n取消：離開。", "Outlook AI 秘書 " + Ver.Version, MessageBoxButtons.YesNoCancel);
+			DialogResult r = MessageBox.Show("已安裝 Outlook AI 秘書。請先在通知區域的信封圖示按右鍵結束秘書。\n\n是：更新到最新版（" + Ver.Version + "），保留資料並備份舊版。\n否：直接開啟秘書。\n取消：離開。", "Outlook AI 秘書", MessageBoxButtons.YesNoCancel);
 			if (r == DialogResult.Yes)
 			{
 				f.Shown += (s, e) => f.Repair();

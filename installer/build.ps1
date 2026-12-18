@@ -1,10 +1,10 @@
 param(
     # 1.2 安裝檔：取它內嵌的 team.zip 當底（內含 runtime、RUN_5.exe、ACadSharp.dll 等不進版控的檔案）
     [string]$BaseSetup='D:\Claude\OutlookAI-base\OutlookAI-Setup-1.2.exe',
-    [string]$Out='D:\Claude\OutlookAI-Team-1.3-x64',
+    [string]$Out='D:\Claude\Outlook AI 秘書',
     [string]$Version='1.3'
 )
-# 產生同仁版安裝檔：OutlookAI-Setup-<版本>.exe（內含 Uninstall.exe）。只用 Windows 內建的 C# 編譯器。
+# 產生安裝檔「Outlook AI 秘書 安裝.exe」（內含 Uninstall.exe）。使用者電腦只放最新版，不留舊版說明或開發用檔案。只用 Windows 內建的 C# 編譯器。
 # 程式檔取自這個 git 庫目前的版本（工作目錄需乾淨）。AI 加購包不包進安裝檔，請另外放在安裝檔旁的「AI加購包」。
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -34,7 +34,10 @@ try{
         Copy-Item -LiteralPath (Join-Path $repo $rel) $to -Force
     }
     Get-ChildItem $stage -Recurse -Directory -Filter __pycache__|Remove-Item -Recurse -Force
-    Remove-Item (Join-Path $stage '使用說明.txt') -ErrorAction SilentlyContinue
+    # 舊版說明、更新說明與開發用檔案不放到使用者電腦
+    foreach($junk in '使用說明.txt','使用說明-1.*.txt','*版更新說明.txt','run_5.cmd','local_ai\bench.py','local_ai\make-pack.ps1','assets\icons\*.png'){
+        Remove-Item (Join-Path $stage $junk) -Force -ErrorAction SilentlyContinue
+    }
 
     # 3. 重新編譯 RUN_5.exe（畫面顯示本版版號）。舊的 RUN_5.exe 雜湊留給升級核對用。
     $sha={param($p)(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash}
@@ -45,8 +48,8 @@ try{
     @"
 // 由 installer\build.ps1 產生，請勿手改。
 using System.Reflection;
-[assembly: AssemblyTitle("Outlook AI 秘書 同仁版 $Version")]
-[assembly: AssemblyProduct("Outlook AI 秘書 同仁版 $Version")]
+[assembly: AssemblyTitle("Outlook AI 秘書")]
+[assembly: AssemblyProduct("Outlook AI 秘書")]
 [assembly: AssemblyInformationalVersion("$Version")]
 [assembly: AssemblyFileVersion("$nums")]
 [assembly: AssemblyVersion("$nums")]
@@ -83,7 +86,7 @@ internal static class Ver
 
     # 5. 解除安裝用的程式清單（雜湊相符才刪），含另行內嵌的 FolderInit.ps1 與使用說明
     $guide=Join-Path $repo "使用說明-$Version.txt"
-    $extra=@{'FolderInit.ps1'=(Join-Path $repo 'FolderInit.ps1');"使用說明-$Version.txt"=$guide}
+    $extra=@{'FolderInit.ps1'=(Join-Path $repo 'FolderInit.ps1');'使用說明.txt'=$guide}
     $lines=foreach($file in Get-ChildItem $stage -Recurse -File){
         "$((& $sha $file.FullName).ToLowerInvariant()) $([IO.Path]::GetRelativePath($stage,$file.FullName).Replace('\','/'))"
     }
@@ -100,12 +103,11 @@ internal static class Ver
     & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/win32icon:$icon" "/out:$work\Uninstall.exe" $refs "/resource:$work\program.lst,program.lst" (Join-Path $PSScriptRoot 'Remove.cs')
     if($LASTEXITCODE){throw 'Uninstall.exe 編譯失敗'}
     New-Item -ItemType Directory -Force $Out|Out-Null
-    $exe=Join-Path $Out "OutlookAI-Setup-$Version.exe"
+    $exe=Join-Path $Out 'Outlook AI 秘書 安裝.exe'
     & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/win32icon:$icon" "/out:$exe" $refs '/r:System.Web.Extensions.dll' '/r:System.IO.Compression.dll' '/r:System.IO.Compression.FileSystem.dll' '/r:Microsoft.VisualBasic.dll' `
         "/resource:$zip,team.zip" "/resource:$work\Uninstall.exe,remove" "/resource:$(Join-Path $repo 'FolderInit.ps1'),folder" "/resource:$guide,guide" `
         (Join-Path $PSScriptRoot 'Setup.cs') (Join-Path $PSScriptRoot 'Desk.cs') (Join-Path $work 'Ver.cs')
     if($LASTEXITCODE){throw '安裝檔編譯失敗'}
-    Copy-Item (Join-Path $repo "${Version}版更新說明.txt") $Out -Force
     "完成：$exe（$([math]::Round((Get-Item $exe).Length/1MB)) MB）"
     "start.ps1 $start"
 }finally{Pop-Location}

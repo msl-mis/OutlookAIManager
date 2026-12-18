@@ -124,7 +124,7 @@ internal class Tray : ApplicationContext
 		{
 			text2 = text2.Substring(0, 40);
 		}
-		icon.Text = "AI 秘書 " + RunVer.Version + " · " + text2;
+		icon.Text = "Outlook AI 秘書 · " + text2;
 		state.Text = text2;
 		Button button = toggle;
 		bool enabled = (pause.Enabled = !stopping && !quitting);
@@ -264,7 +264,7 @@ internal class Tray : ApplicationContext
 			}
 			else
 			{
-				text2 = ((exitCode == 2) ? "已有 RUN_5 執行中。請先在原視窗按 Q，再按啟動監控。" : text);
+				text2 = ((exitCode == 2) ? "秘書已經在執行中。請先在原視窗按 Q，再按啟動監控。" : text);
 			}
 			Set(text2);
 			if (!flag)
@@ -299,9 +299,9 @@ internal class Tray : ApplicationContext
 	public Tray(bool login, EventWaitHandle e)
 	{
 		show = e;
-		Desk.Style(f, "Outlook AI 秘書  ·  RUN_5  ·  同仁版 " + RunVer.Version, 338);
+		Desk.Style(f, "Outlook AI 秘書", 338);
 		Desk.Text(f, "郵件監控", 22, 36, big: true).Width = 292;
-		Label label = Desk.Text(f, "同仁版 " + RunVer.Version, 21, 33, big: false);
+		Label label = Desk.Text(f, "版本 " + RunVer.Version, 21, 33, big: false);
 		label.Left = 354;
 		label.Width = 119;
 		label.TextAlign = ContentAlignment.MiddleCenter;
@@ -331,9 +331,9 @@ internal class Tray : ApplicationContext
 		});
 		contextMenuStrip.Items.Add("使用說明", null, (object param0, EventArgs param1) =>
 		{
-			string guide = Path.Combine(root, "使用說明-" + RunVer.Version + ".txt");
+			string guide = Path.Combine(root, "使用說明.txt");
 			if (File.Exists(guide)) Process.Start(guide);
-			else MessageBox.Show("找不到使用說明檔。", "Outlook AI 秘書 · 同仁版 " + RunVer.Version);
+			else MessageBox.Show("找不到使用說明檔。", "Outlook AI 秘書");
 		});
 		contextMenuStrip.Items.Add(pause);
 		pause.Click += (object param0, EventArgs param1) =>
@@ -346,7 +346,7 @@ internal class Tray : ApplicationContext
 			SyncAuto(!auto.Checked);
 		};
 		contextMenuStrip.Items.Add(new ToolStripSeparator());
-		contextMenuStrip.Items.Add("結束 RUN_5", null, (object param0, EventArgs param1) =>
+		contextMenuStrip.Items.Add("結束 Outlook AI 秘書", null, (object param0, EventArgs param1) =>
 		{
 			Stop(exit: true);
 		});

@@ -43,7 +43,7 @@ internal static class Desk
 	public static void Link(string dir, string exe)
 	{
 		// 圖示明確指到安裝資料夾裡的 secretary.ico，不靠 RUN_5.exe 內嵌圖示（舊版 RUN_5 沒有，重開機後會變成空白圖示）。
-		Link(dir, exe, "Outlook AI 秘書 RUN_5.lnk", Path.Combine(Path.GetDirectoryName(exe), "assets\\icons\\secretary.ico"));
+		Link(dir, exe, "Outlook AI 秘書.lnk", Path.Combine(Path.GetDirectoryName(exe), "assets\\icons\\secretary.ico"));
 	}
 
 	public static void Link(string dir, string target, string name, string icon)

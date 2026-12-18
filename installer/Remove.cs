@@ -109,6 +109,7 @@ internal class Remove
 		foreach (Environment.SpecialFolder folder in new Environment.SpecialFolder[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.Programs })
 		{
 			RemoveLink(Path.Combine(Environment.GetFolderPath(folder), "Outlook AI 秘書 RUN_5.lnk"), exe);
+			RemoveLink(Path.Combine(Environment.GetFolderPath(folder), "Outlook AI 秘書.lnk"), exe);
 		}
 		RemoveLink(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "AI語氣回信設定.lnk"), Path.Combine(Root, "local_ai\\AI語氣回信設定.cmd"));
 	}
@@ -201,7 +202,7 @@ internal class Remove
 		CheckPath(Root, Exe);
 		if (!Same(Hash(Exe), Hash(Application.ExecutablePath)))
 		{
-			throw new Exception("請從已安裝的同仁版執行。");
+			throw new Exception("請從已安裝的 Outlook AI 秘書執行。");
 		}
 		using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Reg))
 		{
@@ -216,7 +217,7 @@ internal class Remove
 			{
 				if (Same(p.MainModule.FileName, Path.Combine(Root, "RUN_5.exe")))
 				{
-					throw new IOException("請右鍵點通知區域的信封，選「結束 RUN_5」再重試。");
+					throw new IOException("請右鍵點通知區域的信封，選「結束 Outlook AI 秘書」再重試。");
 				}
 			}
 			catch (Win32Exception) { }
@@ -262,7 +263,7 @@ internal class Remove
 			{
 				throw new Exception("請從 Windows 已安裝的應用程式執行。");
 			}
-			if (MessageBox.Show("請先在信封圖示選「結束 RUN_5」。\n\n要移除同仁版程式、捷徑及登入啟動設定嗎？\nAI 語氣範例與 AI 模型會刪除，其他本機資料另存保留。Outlook 中的郵件與草稿不受影響。", "解除安裝 Outlook AI 秘書", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+			if (MessageBox.Show("請先在信封圖示選「結束 Outlook AI 秘書」。\n\n要移除 Outlook AI 秘書的程式、捷徑及登入啟動設定嗎？\nAI 語氣範例與 AI 模型會刪除，其他本機資料另存保留。Outlook 中的郵件與草稿不受影響。", "解除安裝 Outlook AI 秘書", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
 			{
 				bool folders = MessageBox.Show("要一併刪除 Outlook 裡的「AI秘書」和「AI秘書早報」資料夾嗎？\n\n裡面還沒寄出的草稿會一起移到「刪除的郵件」，需要時可以從那裡救回。\n選「否」會保留資料夾，之後重新安裝會直接沿用。", "解除安裝 Outlook AI 秘書", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 				string tmp = Path.Combine(Path.GetTempPath(), "Run5-Remove-" + Guid.NewGuid().ToString("N") + ".exe");
@@ -275,7 +276,7 @@ internal class Remove
 		}
 		catch (Exception ex)
 		{
-			MessageBox.Show("解除安裝未完成。請確認 RUN_5 已結束，稍後重試。\n" + ex.Message, "Outlook AI 秘書");
+			MessageBox.Show("解除安裝未完成。請確認秘書已結束，稍後重試。\n" + ex.Message, "Outlook AI 秘書");
 		}
 	}
 }

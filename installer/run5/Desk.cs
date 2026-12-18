@@ -49,12 +49,14 @@ internal static class Desk
 	{
 		Type typeFromProgID = Type.GetTypeFromProgID("WScript.Shell", throwOnError: true);
 		dynamic val = Activator.CreateInstance(typeFromProgID);
-		string text = Path.Combine(dir, "Outlook AI 秘書 RUN_5.lnk");
+		string text = Path.Combine(dir, "Outlook AI 秘書.lnk");
 		if (!File.Exists(text))
 		{
 			dynamic val2 = val.CreateShortcut(text);
 			val2.TargetPath = exe;
 			val2.WorkingDirectory = Path.GetDirectoryName(exe);
+			string ico = Path.Combine(Path.GetDirectoryName(exe), "assets\\icons\\secretary.ico");
+			if (File.Exists(ico)) val2.IconLocation = ico;
 			val2.Save();
 		}
 	}
