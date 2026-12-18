@@ -24,6 +24,8 @@ app/core/health.json
 app/core/settings.json
 app/core/preferences.json
 app/core/tray-status.txt
+app/core/reply-rules.json
+app/core/rule-learning.json
 app/briefing/cursor.json
 app/briefing/preferences.json
 app/briefing/個人化觀察.txt

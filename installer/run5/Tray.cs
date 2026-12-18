@@ -1,5 +1,6 @@
 // OutlookAISecretary.exe（舊名 RUN_5.exe）：通知區域的信封與監控視窗。由 1.2 版反編譯還原，版本字樣改由 installer\build.ps1 產生的 RunVer.cs 提供。
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -38,6 +39,13 @@ internal class Tray : ApplicationContext
 	private string stop;
 
 	private bool stopping;
+
+	// 回覆規則：秘書建議已經提醒過的寄件人（每次開機只提醒一次）；最後一個氣球提示是不是回覆規則的建議
+	private readonly HashSet<string> told = new HashSet<string>();
+
+	private bool ruleBalloon;
+
+	private int ruleTicks;
 
 	private bool quitting;
 
@@ -214,8 +222,26 @@ internal class Tray : ApplicationContext
 		return File.ReadAllText(path);
 	}
 
+	// 每分鐘看一次背景監控有沒有新的「之後不擬」建議，有就用氣球提示，點了打開回覆規則
+	private void RuleHint()
+	{
+		if (++ruleTicks % 60 != 5) return;
+		try
+		{
+			foreach (KeyValuePair<string, int> s in Rules.Suggestions(root))
+			{
+				if (!told.Add(s.Key)) continue;
+				ruleBalloon = true;
+				icon.ShowBalloonTip(10000, "Outlook AI 秘書 回覆規則", "你最近刪掉了 " + s.Value + " 封「" + s.Key + "」的回覆草稿。點這裡決定之後要不要略過這個寄件人。", ToolTipIcon.Info);
+				return;
+			}
+		}
+		catch { }
+	}
+
 	private void Refresh()
 	{
+		RuleHint();
 		if (show.WaitOne(0))
 		{
 			Display();
@@ -269,6 +295,7 @@ internal class Tray : ApplicationContext
 			Set(text2);
 			if (!flag)
 			{
+				ruleBalloon = false;
 				icon.ShowBalloonTip(6000, "Outlook AI 秘書", state.Text, ToolTipIcon.Warning);
 				Display();
 			}
@@ -335,6 +362,14 @@ internal class Tray : ApplicationContext
 			if (File.Exists(guide)) Process.Start(guide);
 			else MessageBox.Show("找不到使用說明檔。", "Outlook AI 秘書");
 		});
+		contextMenuStrip.Items.Add("回覆規則…", null, (object param0, EventArgs param1) =>
+		{
+			Rules.Show(root);
+		});
+		icon.BalloonTipClicked += (object param0, EventArgs param1) =>
+		{
+			if (ruleBalloon) Rules.Show(root);
+		};
 		contextMenuStrip.Items.Add(pause);
 		pause.Click += (object param0, EventArgs param1) =>
 		{

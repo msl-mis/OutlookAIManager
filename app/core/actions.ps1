@@ -1,5 +1,6 @@
 ﻿. (Join-Path $PSScriptRoot 'reply_files.ps1')
 . (Join-Path $PSScriptRoot 'learning.ps1')
+. (Join-Path $PSScriptRoot 'rules.ps1')
 . (Join-Path $PSScriptRoot 'quality.ps1')
  . (Join-Path $PSScriptRoot '..\attachments\attachment.ps1')
 . (Join-Path $PSScriptRoot '..\jobs\queue.ps1')

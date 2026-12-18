@@ -73,7 +73,62 @@ def responsibility(row,text):
         return '多人收件，未確認本次要求由本人處理'
     return ''
 
+# ---------- 個人回覆規則（app\core\reply-rules.json，由右鍵信封「回覆規則」設定） ----------
+RULES_FILE=BASE/'core'/'reply-rules.json'
+_rules_cache=[None,None]
+def personal_rules():
+    try:
+        stamp=RULES_FILE.stat().st_mtime
+    except OSError:
+        return {}
+    if _rules_cache[0]!=stamp:
+        try:
+            data=json.loads(RULES_FILE.read_text('utf-8-sig'))
+            _rules_cache[:]=[stamp,data if isinstance(data,dict) else {}]
+        except Exception:
+            _rules_cache[:]=[stamp,{}]
+    return _rules_cache[1]
+def sender_in(addr,entries):
+    """完整信箱要完全相同；@網域 或 網域 也包含子網域。"""
+    addr=(addr or '').strip().lower()
+    if not addr:return False
+    domain=addr.rpartition('@')[2]
+    for e in entries or []:
+        e=str(e).strip().lower()
+        if not e:continue
+        if '@' in e and not e.startswith('@'):
+            if addr==e:return True
+        else:
+            d=e.lstrip('@')
+            if d and (domain==d or domain.endswith('.'+d)):return True
+    return False
+def subject_hit(subj,words):
+    s=(subj or '').lower()
+    for w in words or []:
+        w=str(w).strip().lower()
+        if w and w in s:return w
+    return ''
 def decide(row,style=None):
+    rules=personal_rules()
+    addr=(row.get('address') or '').lower()
+    if rules:
+        def hold(reason):
+            return dict(id=row['id'],time=row['time'],thread=row.get('thread',''),subject=row.get('subject') or '',
+                sender=row.get('sender') or addr or '待確認',types=[],parts=[],action='待確認',reason=reason,
+                check='依個人回覆規則略過；需要時請自行回覆',plans=[],progress='待確認',personalRule=True)
+        if sender_in(addr,rules.get('never')):return hold('個人回覆規則：這個寄件人一律不擬回覆')
+        word=subject_hit(row.get('subject'),rules.get('neverSubject'))
+        if word:return hold('個人回覆規則：主旨含「'+word+'」不擬回覆')
+        if rules.get('skipInternal') and row.get('origin')=='internal':return hold('個人回覆規則：內部同事的來信不擬回覆')
+        if rules.get('skipExternal') and row.get('origin')=='external':return hold('個人回覆規則：外部來信不擬回覆')
+        if sender_in(addr,rules.get('always')):row=dict(row,_always=True)
+    result=_decide(row,style)
+    if rules.get('skipForward') and '轉發' in result['action']:
+        result['plans']=[p for p in result['plans'] if p['kind']!='轉發']
+        result['action']='回覆' if result['plans'] else '待確認'
+        result['reason']+='（個人回覆規則：不擬轉發草稿）'
+    return result
+def _decide(row,style=None):
     subj=row.get('subject') or ''
     text=authored(row.get('body') or '')
     text=re.split(r'(?im)^\s*(?:original message|forwarded message|原始信件|轉寄內容|以下是轉寄的郵件|寄件日期|发件日期)\s*[:：]?',text)[0].strip()
@@ -96,6 +151,10 @@ def decide(row,style=None):
     result=dict(id=row['id'],time=row['time'],thread=row.get('thread',''),subject=subj,
         sender=row.get('sender') or addr or '待確認',types=list(labels),parts=sorted(codes),
         action='待確認',reason='',check='核對原信、收件對象及前次往來',plans=[],progress='待確認')
+    def soft(reason):
+        # 「一定要擬」的寄件人：原本只因為看不出請求、像知會信或像轉述而不擬的，改成擬回覆（安全性的排除不受影響）
+        if row.get('_always'):return finish('個人回覆規則：這個寄件人一定要擬回覆','回覆')
+        return finish(reason)
     def finish(reason,action='待確認',team=''):
         result.update(reason=reason,action=action)
         if action=='建議歸檔':
@@ -125,7 +184,7 @@ def decide(row,style=None):
         return finish('自動信件或退信，需檢查是否影響原有待辦')
     if match(r'更改.{0,6}帳號|變更.{0,6}帳戶|匯款|密碼|驗證碼|password|wire transfer|bank (account|details)|payment instructions|(?:不得|請勿|禁止|不可|不要|勿)(?:轉寄|轉發|轉交)|do not forward|confidential',full):
         return finish('涉及敏感資訊或轉寄限制，請人工核對')
-    if match(r'^\s*(FW|FWD|轉寄|轉發)\s*:',sl) and not match(r'請|麻煩|please|kindly|can you|could you',body):return finish('轉寄來信沒有明確的新要求')
+    if match(r'^\s*(FW|FWD|轉寄|轉發)\s*:',sl) and not match(r'請|麻煩|please|kindly|can you|could you',body):return soft('轉寄來信沒有明確的新要求')
     no_reply=match(r'無需回[覆復]|不必回[覆復]|不用回[覆復]|請勿回[覆復]|no (?:reply|response) (?:needed|required)|do not reply|no need to reply',body)
     clear=match(r'無需(?:任何)?處理|不需採取行動|毋須處理|no action (?:is )?(?:needed|required)|no further action|for information only|僅供知悉',body)
     reduced=re.sub(r'無需(?:任何)?處理|不需採取行動|毋須處理|無需回[覆復]|不必回[覆復]|不用回[覆復]|請勿回[覆復]|no (?:reply|response) (?:needed|required)|do not reply|no need to reply|no action (?:is )?(?:needed|required)|no further action|for information only|僅供知悉','',body,flags=re.I)
@@ -150,18 +209,18 @@ def decide(row,style=None):
             and not match(r'\b(?:RE|FW|FWD)\s*:|回覆|轉寄',sl)
             and not reduced.strip(' \t\n,。.!！;；，:：')):
             return finish('明示無需處理，無附件、旗標或其他可見要求','建議歸檔')
-        return finish('免回覆或知會語句不足以排除其他待辦')
+        return soft('免回覆或知會語句不足以排除其他待辦')
     if ask and match(r'詢價|\bRFQ\b',sl) and match(r'價格|單價|報價|PRICING|PRICE|QUOTATION|QUOTE',body):rfq=True
     if (row['origin']=='internal' and ship and not forward and not quality
         and match(r'生管|交期|工單',full) and match(r'尚未回[覆復]|未回[覆復]|未收到.{0,8}回[覆復]|仍待回[覆復]|尚無回[覆復]',body)):
         return finish('內部來信指出交期資訊仍未回覆，建議向生管追蹤，先確認是否已有後續回信','轉發','生管')
     if quality and not (ask or forward or match(quality_pattern,body)):
-        return finish('僅主旨提到品質，請核對本次要求')
+        return soft('僅主旨提到品質，請核對本次要求')
     # 報告、分析、週報、電子報這類知會信：沒有直接要你回覆或確認，就不擬回覆草稿（報告裡常引用標題，單獨的問號不算）
     report=match(r'報告|週報|周報|月報|日報|簡報|分析|健檢|摘要|會議記錄|紀要|電子報|公告|通知|newsletter|report|digest|summary|minutes|FYI',sl)
     direct=match(r'請.{0,6}(?:回覆|回复|回信|確認|告知|提供|協助|核准|批准|簽核|回報)|麻煩|煩請|可否|能否|\b(?:please|kindly|could you|can you|would you|let us know|confirm|advise|action required)\b',reduced)
-    if report and not (direct or rfq or quality or forward):return finish('看起來是報告或知會，沒有直接要求回覆')
-    if not (ask or rfq or quality or forward):return finish('沒有明確請求，不能由主旨、致謝或附件推定結案')
+    if report and not (direct or rfq or quality or forward):return soft('看起來是報告或知會，沒有直接要求回覆')
+    if not (ask or rfq or quality or forward):return soft('沒有明確請求，不能由主旨、致謝或附件推定結案')
     teams=[t for hit,t in ((tech,'工程'),(quality,'品保'),(ship,'生管')) if hit]
     if quality and match(r'客[訴诉]|客[戶户]抱怨|不良|瑕疵|缺陷|(?:品[質质]|质量)(?:異常|异常|問題|问题)|\b(?:complaints?|defects?|RMA|8D|quality issues?)\b',body+('\n'+sl if ask else '')):
         if forward and match(r'(?:轉發|轉寄|轉交|轉給|轉請|forward).{0,8}(?:工程|生管|engineering|production)',body):
@@ -176,7 +235,7 @@ def decide(row,style=None):
             return finish('同時明示回覆及轉寄要求','回覆＋轉發',team)
         return finish('明示轉交要求，並有部門線索','轉發',team)
     if match(r'^(RE|FW|FWD|轉寄|轉發|回覆)\s*:',sl) and not ask and not quality:
-        return finish('可能只是轉述先前需求，需核對最新指示')
+        return soft('可能只是轉述先前需求，需核對最新指示')
     if row['origin']=='external':
         if rfq and not quality and (tech or match(r'圖面|規格|打樣|engineering|drawing|specification',sl)):
             return finish('來文有詢價及工程規格需求','回覆＋轉發','工程')

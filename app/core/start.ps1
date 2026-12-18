@@ -89,6 +89,7 @@ function Start-Scan {
     Scan-BusinessFolders $now
     $script:step='核對本人寄件'
     if(!$script:enable7B -and (!$teamMode -or $settings.learning)){Confirm-Sent}
+    try{Update-RuleLearning}catch{}
     if($script:enable6E){
         $script:step='6E 建稿核對'
         Complete-SmartDrafts
@@ -104,7 +105,7 @@ function Start-Scan {
     Save-Progress
     if(!$teamMode -or $settings.learning){Update-Learning}
     if($script:enable7F){Update-Daily7F;Update-MorningBrief}
-    $num=@($state.records.Values | ForEach-Object {$_.actions} | Where-Object phase -eq 'verified').Count
+    $num=@($state.records.Values | ForEach-Object {$_.actions} | Where-Object {$_.phase -eq 'verified' -and !$_.discarded}).Count
     $issue=@($state.records.Values | Where-Object status -in @('準備','需核對','歸檔前核對','歸檔需核對')).Count
     $rfqCount=@($state.records.Values | Where-Object rfqStatus -eq '已整理').Count
     $rfqFailed=@($state.records.Values | Where-Object rfqStatus -like '*失敗').Count

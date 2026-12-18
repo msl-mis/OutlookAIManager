@@ -72,8 +72,8 @@ internal static class RunVer
 	public const string Version = "$Version";
 }
 "@|Set-Content (Join-Path $work 'RunVer.cs') -Encoding utf8
-    & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/win32icon:$icon" "/out:$(Join-Path $stage 'OutlookAISecretary.exe')" /r:System.dll /r:System.Core.dll /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
-        (Join-Path $PSScriptRoot 'run5\Tray.cs') (Join-Path $PSScriptRoot 'run5\Desk.cs') (Join-Path $work 'RunVer.cs')
+    & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/win32icon:$icon" "/out:$(Join-Path $stage 'OutlookAISecretary.exe')" /r:System.dll /r:System.Core.dll /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll `
+        (Join-Path $PSScriptRoot 'run5\Tray.cs') (Join-Path $PSScriptRoot 'run5\Desk.cs') (Join-Path $PSScriptRoot 'run5\Rules.cs') (Join-Path $work 'RunVer.cs')
     if($LASTEXITCODE){throw 'RUN_5.exe 編譯失敗'}
 
     # 4. 版本核對用的雜湊
