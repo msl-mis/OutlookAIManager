@@ -408,9 +408,9 @@ internal class Tray : ApplicationContext
 	{
 		Application.EnableVisualStyles();
 		Application.SetCompatibleTextRenderingDefault(defaultValue: false);
-		using (Mutex mutex = new Mutex(initiallyOwned: false, "Local\\OutlookAIManager.Tray5"))
+		using (Mutex mutex = new Mutex(false, "Local\\OutlookAIManager.Tray5"))
 		{
-		using (EventWaitHandle eventWaitHandle = new EventWaitHandle(initialState: false, EventResetMode.AutoReset, "Local\\OutlookAIManager.Show5"))
+		using (EventWaitHandle eventWaitHandle = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\OutlookAIManager.Show5"))
 		{
 		try
 		{
