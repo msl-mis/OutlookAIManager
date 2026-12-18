@@ -47,6 +47,8 @@ internal class Tray : ApplicationContext
 
 	private int ruleTicks;
 
+	private bool brokenTold;
+
 	private bool quitting;
 
 	private bool sync;
@@ -228,6 +230,13 @@ internal class Tray : ApplicationContext
 		if (++ruleTicks % 60 != 5) return;
 		try
 		{
+			if (!brokenTold && Rules.Broken(root))
+			{
+				brokenTold = true;
+				ruleBalloon = true;
+				icon.ShowBalloonTip(10000, "Outlook AI 秘書 回覆規則", "回覆規則檔讀不到，目前照預設判斷。點這裡打開回覆規則重新儲存。", ToolTipIcon.Warning);
+				return;
+			}
 			foreach (KeyValuePair<string, int> s in Rules.Suggestions(root))
 			{
 				if (!told.Add(s.Key)) continue;

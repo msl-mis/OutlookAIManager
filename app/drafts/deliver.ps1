@@ -54,13 +54,16 @@ function Complete-SmartDrafts {
             }
             if(!$data.reply -or !$data.engineering -or $data.ticket -cne $entry.draftTicket -or
                $data.reply.Length -gt 4000 -or $data.engineering.Length -gt 15000){throw 'Review draft text'}
-            $entry.needed=2
+            # 個人回覆規則勾了「不擬轉發」：只建回覆草稿
+            $noForward=[bool]$entry.skipForward
+            $entry.needed=if($noForward){1}else{2}
             $entry.status='準備'
             Save-Progress
             Create-Prepared $mail @{kind='reply';team='';text=[string]$data.reply} $entry
-            Create-Prepared $mail @{kind='forward';team='工程';text=[string]$data.engineering} $entry
-            Set-Label $mail '待回覆及轉發'
-            $entry.status='待回覆及轉發'
+            if(!$noForward){Create-Prepared $mail @{kind='forward';team='工程';text=[string]$data.engineering} $entry}
+            $label=if($noForward){'待回覆'}else{'待回覆及轉發'}
+            Set-Label $mail $label
+            $entry.status=$label
             $entry.smartBuilt=$true
             Save-Progress
         }catch{

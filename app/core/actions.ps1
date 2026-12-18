@@ -231,6 +231,13 @@ function Process-Source($mail,$key,$stableKey=''){
             return
         }
         $plan=Get-Plan $mail $key
+        if($plan.personalRule){
+            # 個人回覆規則：不擬草稿、不貼分類標籤，也不算進待確認
+            $entry.status='依規則略過'
+            $entry.ruleReason=[string]$plan.ruleReason
+            Save-Progress
+            return
+        }
         if($script:enable7C -and $plan.needs7c){$entry.needs7c=$plan.needs7c}
         try{Add-TechSummary $plan $mail $entry}catch{$entry.techStatus='解析失敗'}
         if($script:enable6E -and $plan.smart){
@@ -243,6 +250,7 @@ function Process-Source($mail,$key,$stableKey=''){
                 $entry.smartKey=Get-SmartSourceKey $mail $entry.internalRfq
                 $entry.smartFiles=Get-SmartFileKey (Get-FileCounts $mail)
                 $entry.draftTicket=[guid]::NewGuid().ToString('N')
+                if($plan.skipForward){$entry.skipForward=$true}
             }
         }
         Save-RfqSummary $plan $mail $key $entry

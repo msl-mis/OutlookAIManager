@@ -10,7 +10,7 @@ sys.path[:0]=[str(BASE/'habits'),str(BASE)]
 from habits import authored,CFG,RULES
 from matching_2d import classify,scan,norm
 from engine.engine import Message
-ACTIONS=('回覆','轉發','回覆＋轉發','建議歸檔','待確認')
+ACTIONS=('回覆','轉發','回覆＋轉發','建議歸檔','待確認','依規則略過')
 TASKS={
  '工程':('確認圖面、規格版本、可製造性及樣品需求','請工程核對圖面與規格，列出可行性、缺件和待確認問題。'),
  '生管':('確認訂單、數量及要求交期','請生管核對庫存、排程與可出貨日期。'),
@@ -77,6 +77,7 @@ def responsibility(row,text):
 RULES_FILE=BASE/'core'/'reply-rules.json'
 _rules_cache=[None,None]
 def personal_rules():
+    """讀不到或格式壞掉時回傳 {'_broken':True}，照預設判斷（設定畫面和通知區域會提示）。"""
     try:
         stamp=RULES_FILE.stat().st_mtime
     except OSError:
@@ -84,49 +85,69 @@ def personal_rules():
     if _rules_cache[0]!=stamp:
         try:
             data=json.loads(RULES_FILE.read_text('utf-8-sig'))
-            _rules_cache[:]=[stamp,data if isinstance(data,dict) else {}]
+            _rules_cache[:]=[stamp,data if isinstance(data,dict) else {'_broken':True}]
         except Exception:
-            _rules_cache[:]=[stamp,{}]
+            _rules_cache[:]=[stamp,{'_broken':True}]
     return _rules_cache[1]
-def sender_in(addr,entries):
-    """完整信箱要完全相同；@網域 或 網域 也包含子網域。"""
-    addr=(addr or '').strip().lower()
-    if not addr:return False
+def nfkc(x):
+    import unicodedata
+    return unicodedata.normalize('NFKC',str(x or '')).strip().lower()
+def sender_level(addr,entries):
+    """比對到的精確程度：3＝完整信箱、2＝同網域、1＝子網域、0＝沒比對到。cust.com 和 @cust.com 視為相同。"""
+    addr=nfkc(addr)
+    if '@' not in addr:return 0
     domain=addr.rpartition('@')[2]
+    best=0
     for e in entries or []:
-        e=str(e).strip().lower()
+        e=nfkc(e)
         if not e:continue
         if '@' in e and not e.startswith('@'):
-            if addr==e:return True
+            if addr==e:best=max(best,3)
         else:
             d=e.lstrip('@')
-            if d and (domain==d or domain.endswith('.'+d)):return True
-    return False
+            if not d:continue
+            if domain==d:best=max(best,2)
+            elif domain.endswith('.'+d):best=max(best,1)
+    return best
 def subject_hit(subj,words):
-    s=(subj or '').lower()
+    """中文詞直接比對；英數字詞要整個字相同（避免 PO 比到 report）。"""
+    s=nfkc(subj)
     for w in words or []:
-        w=str(w).strip().lower()
-        if w and w in s:return w
+        w=nfkc(w)
+        if not w:continue
+        if re.fullmatch(r'[a-z0-9 ._-]+',w):
+            if re.search(r'(?<![a-z0-9])'+re.escape(w)+r'(?![a-z0-9])',s):return w
+        elif w in s:return w
     return ''
 def decide(row,style=None):
     rules=personal_rules()
-    addr=(row.get('address') or '').lower()
+    if rules.get('_broken'):rules={}
+    addr=nfkc(row.get('address'))
     if rules:
         def hold(reason):
             return dict(id=row['id'],time=row['time'],thread=row.get('thread',''),subject=row.get('subject') or '',
-                sender=row.get('sender') or addr or '待確認',types=[],parts=[],action='待確認',reason=reason,
-                check='依個人回覆規則略過；需要時請自行回覆',plans=[],progress='待確認',personalRule=True)
-        if sender_in(addr,rules.get('never')):return hold('個人回覆規則：這個寄件人一律不擬回覆')
-        word=subject_hit(row.get('subject'),rules.get('neverSubject'))
-        if word:return hold('個人回覆規則：主旨含「'+word+'」不擬回覆')
-        if rules.get('skipInternal') and row.get('origin')=='internal':return hold('個人回覆規則：內部同事的來信不擬回覆')
-        if rules.get('skipExternal') and row.get('origin')=='external':return hold('個人回覆規則：外部來信不擬回覆')
-        if sender_in(addr,rules.get('always')):row=dict(row,_always=True)
+                sender=row.get('sender') or addr or '待確認',types=[],parts=[],action='依規則略過',reason=reason,
+                check='依個人回覆規則略過；需要時請自行回覆',plans=[],progress='依規則略過',personalRule=True)
+        # 集團或子公司網域也算內部
+        if row.get('origin')=='external' and sender_level(addr,rules.get('internalDomains'))>=1:
+            row=dict(row,origin='internal')
+        always,never=sender_level(addr,rules.get('always')),sender_level(addr,rules.get('never'))
+        # 寫得越具體的優先（完整信箱 > 網域 > 子網域）；一樣具體時以「一律不擬」為準
+        if never and never>=always:return hold('個人回覆規則：這個寄件人一律不擬回覆')
+        if always:
+            row=dict(row,_always=True)
+        else:
+            word=subject_hit(row.get('subject'),rules.get('neverSubject'))
+            if word:return hold('個人回覆規則：主旨含「'+word+'」不擬回覆')
+            if rules.get('skipInternal') and row.get('origin')=='internal':return hold('個人回覆規則：內部同事的來信不擬回覆')
+            if rules.get('skipExternal') and row.get('origin')=='external':return hold('個人回覆規則：外部來信不擬回覆')
     result=_decide(row,style)
-    if rules.get('skipForward') and '轉發' in result['action']:
-        result['plans']=[p for p in result['plans'] if p['kind']!='轉發']
-        result['action']='回覆' if result['plans'] else '待確認'
-        result['reason']+='（個人回覆規則：不擬轉發草稿）'
+    if rules.get('skipForward'):
+        result['skipForward']=True
+        if '轉發' in result['action']:
+            result['plans']=[p for p in result['plans'] if p['kind']!='轉發']
+            result['action']='回覆' if result['plans'] else '待確認'
+            result['reason']+='（個人回覆規則：不擬轉發草稿）'
     return result
 def _decide(row,style=None):
     subj=row.get('subject') or ''

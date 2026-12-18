@@ -7,6 +7,10 @@ from decide import decide,authored
 def compose(item,style):
     r=decide(item,style)
     result={'tag':'待確認','drafts':[]}
+    if r.get('personalRule'):
+        # 依個人回覆規則略過：不擬草稿、不貼標籤、不算進待確認
+        return {'tag':'依規則略過','drafts':[],'personalRule':True,'ruleReason':r['reason']}
+    if r.get('skipForward'):result['skipForward']=True
     if r.get('responsibilityHold'):
         result['responsibilityHold']=True
         return result
@@ -54,7 +58,7 @@ if __name__=='__main__':
     style=json.loads((base/'habits/local.json').read_text('utf8')).get('style',{})
     item=json.load(sys.stdin)
     plan=compose(item,style)
-    if '--rfq' in sys.argv and not plan.get('responsibilityHold'):
+    if '--rfq' in sys.argv and not plan.get('responsibilityHold') and not plan.get('personalRule'):
         try:
             from rfq.rfq import analyze,render
             rfq=analyze(item,authored)
@@ -81,7 +85,7 @@ if __name__=='__main__':
                     if technical:plan['riskFields']=technical['fields']
         except Exception:
             plan['rfqError']=True
-    if '--history' in sys.argv and item.get('origin')=='external' and item.get('direct') and not item.get('blocked') and not item.get('truncated') and (plan.get('riskRfq') or plan.get('techMode')):
+    if '--history' in sys.argv and not plan.get('personalRule') and item.get('origin')=='external' and item.get('direct') and not item.get('blocked') and not item.get('truncated') and (plan.get('riskRfq') or plan.get('techMode')):
         try:
             from archive.history import context
             plan['history']=context(item['address'],item['subject'],item.get('thread'),item['time'])
