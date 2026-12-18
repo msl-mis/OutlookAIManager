@@ -3,8 +3,12 @@ param([switch]$Remove)
 # 寫入：local_ai\tone\user.json（名字、簽名、啟用）、local_ai\tone\pool.bin（加密範例）、local_ai\bin 與 local_ai\models（AI 加購包）。
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+# 啟動檔用的黑色主控台視窗：一開始就藏起來；出錯時再叫出來，讓錯誤看得到。
+Add-Type -Namespace ToneUi -Name Console -MemberDefinition '[DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h,int c);'
+$null=[ToneUi.Console]::ShowWindow([ToneUi.Console]::GetConsoleWindow(),0)
 # 任何沒接住的錯誤：寫進 work\AI語氣回信設定-錯誤.txt，並跳出訊息，不會一閃就消失。
 trap{
+    try{$null=[ToneUi.Console]::ShowWindow([ToneUi.Console]::GetConsoleWindow(),5)}catch{}
     $log=Join-Path (Split-Path $PSScriptRoot -Parent) 'work\AI語氣回信設定-錯誤.txt'
     try{if($splash){$splash.Close()}}catch{}
     try{"$(Get-Date -Format s)`n$($_|Out-String)`n$($_.ScriptStackTrace)"|Out-File -LiteralPath $log -Append -Encoding utf8}catch{}
@@ -59,7 +63,7 @@ try{
     $admin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     $msg=if($admin){'請不要用「以系統管理員身分執行」開這個設定。系統管理員身分讀不到一般身分開著的 Outlook。請直接雙擊 AI語氣回信設定.cmd。'}else{'請先開啟並登入 Classic Outlook，再執行一次。'}
     [Windows.Forms.MessageBox]::Show($msg,'AI 語氣回信')|Out-Null
-    exit 1
+    exit 0
 }
 $guess=@()
 try{
