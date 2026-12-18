@@ -120,15 +120,32 @@ if(!$hasPack){
     $browse.Add_Click({$d=New-Object Windows.Forms.FolderBrowserDialog;if($d.ShowDialog() -eq 'OK'){$packBox.Text=$d.SelectedPath}})
     $form.Controls.Add($browse);$y+=34
 }
+$state=Add-Label '' 24
+$state.Font=New-Object Drawing.Font('Microsoft JhengHei UI',10,[Drawing.FontStyle]::Bold)
 $status=Add-Label '' 48 ([Drawing.Color]::DarkBlue)
 $bar=New-Object Windows.Forms.ProgressBar -Property @{Left=16;Top=$y;Width=590;Height=16};$form.Controls.Add($bar);$y+=28
 $ok=New-Object Windows.Forms.Button -Property @{Text='啟用並建立語氣範例';Left=16;Top=$y;Width=190;Height=34}
 $test=New-Object Windows.Forms.Button -Property @{Text='試寫一封看看';Left=214;Top=$y;Width=130;Height=34;Enabled=(Test-Path -LiteralPath $script:tonePool)}
-$off=New-Object Windows.Forms.Button -Property @{Text='關閉並刪除範例';Left=352;Top=$y;Width=150;Height=34;Enabled=(Test-Path -LiteralPath $userPath)}
+$off=New-Object Windows.Forms.Button -Property @{Text='停用 AI 語氣回信';Left=352;Top=$y;Width=150;Height=34;Enabled=(Test-Path -LiteralPath $userPath)}
 $close=New-Object Windows.Forms.Button -Property @{Text='關閉視窗';Left=510;Top=$y;Width=96;Height=34}
 $form.Controls.AddRange(@($ok,$test,$off,$close))
 $form.Height=$y+90
 function Set-Status($text){$status.Text=$text;[Windows.Forms.Application]::DoEvents()}
+# 畫面上方的狀態列與按鈕文字，跟 user.json／pool.bin 的實際狀態一致。
+function Update-State {
+    $on=$false;$n=0
+    try{if(Test-Path -LiteralPath $userPath){$on=[bool](Get-Content -LiteralPath $userPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable).enabled}}catch{}
+    if($on){try{$n=@((Read-TonePool).items).Count}catch{}}
+    if($on){
+        $state.Text="目前狀態：已啟用（$n 則語氣範例）。關掉這個視窗後會繼續使用。";$state.ForeColor=[Drawing.Color]::DarkGreen
+        $ok.Text='重新建立語氣範例'
+    }else{
+        $state.Text='目前狀態：未啟用。回覆草稿用原本的範本。';$state.ForeColor=[Drawing.Color]::DimGray
+        $ok.Text='啟用並建立語氣範例'
+    }
+    $test.Enabled=$on -and $n -gt 0
+    $off.Enabled=$on
+}
 function Set-Busy($busy){foreach($b in @($ok,$test,$off,$close)){$b.Enabled=!$busy};[Windows.Forms.Application]::DoEvents()}
 
 # AI 加購包：bin\、models\、SHA256SUMS.txt（每行「雜湊  相對路徑」）。複製後核對，不完整就不啟用。
@@ -197,8 +214,7 @@ $ok.Add_Click({
         if(Test-Path -LiteralPath $userPath){$u=Get-Content -LiteralPath $userPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable;if(!$u.enabled){Disable-Tone}}
     }finally{
         Set-Busy $false
-        $test.Enabled=(Test-Path -LiteralPath $script:tonePool) -and (Test-Path -LiteralPath $userPath)
-        $off.Enabled=Test-Path -LiteralPath $userPath
+        Update-State
     }
 })
 $test.Add_Click({
@@ -222,15 +238,16 @@ $test.Add_Click({
             [Windows.Forms.MessageBox]::Show("來信主旨：$($mail.Subject)`n`n——AI 試寫——`n$($r.text)",'試寫結果（未存檔）')|Out-Null
         }else{Set-Status ('這封信 AI 沒有寫：' + $(if($r.skip){$r.skip}else{$r.error}) + '。實際使用時會改用範本草稿。')}
     }catch{Set-Status ('試寫失敗：' + $_.Exception.Message)}
-    finally{Set-Busy $false;$off.Enabled=Test-Path -LiteralPath $userPath}
+    finally{Set-Busy $false;Update-State}
 })
 $off.Add_Click({
-    if([Windows.Forms.MessageBox]::Show('關閉 AI 語氣回信，並刪除這台電腦上的語氣範例？AI 模型檔會留著，之後再啟用不用重抄。','AI 語氣回信','YesNo') -ne 'Yes'){return}
+    if([Windows.Forms.MessageBox]::Show("停用 AI 語氣回信？`n`n停用後回覆草稿改回原本的範本，並刪除從你寄件備份整理出的語氣範例。`nAI 模型檔會留著，之後要再啟用，按「啟用並建立語氣範例」即可。",'停用 AI 語氣回信','YesNo') -ne 'Yes'){return}
     Disable-Tone
-    $test.Enabled=$false;$off.Enabled=$false
-    Set-Status '已關閉並刪除語氣範例。回覆草稿會用原本的範本。'
+    Update-State
+    Set-Status '已停用，語氣範例已刪除。回覆草稿會用原本的範本。'
 })
 $close.Add_Click({$form.Close()})
+Update-State
 $splash.Close();$splash.Dispose()
 $form.Add_Shown({$form.TopMost=$true;$form.Activate();$form.TopMost=$false;Write-LaunchLog '畫面已開啟'})
 [void]$form.ShowDialog()
