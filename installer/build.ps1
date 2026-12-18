@@ -1,6 +1,6 @@
 param(
     # 1.2 安裝檔：取它內嵌的 team.zip 當底（內含 runtime、RUN_5.exe、ACadSharp.dll 等不進版控的檔案）
-    [string]$BaseSetup='D:\Peggy.MSL\Desktop\OutlookAI-Team-1.2-x64\OutlookAI-Setup-1.2.exe',
+    [string]$BaseSetup='D:\Claude\OutlookAI-base\OutlookAI-Setup-1.2.exe',
     [string]$Out='D:\Claude\OutlookAI-Team-1.3-x64',
     [string]$Version='1.3'
 )
