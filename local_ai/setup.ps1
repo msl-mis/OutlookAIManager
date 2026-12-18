@@ -111,7 +111,11 @@ $sigBox=New-Object Windows.Forms.TextBox -Property @{Left=16;Top=$y;Width=590;Te
 $packBox=$null
 if(!$hasPack){
     Add-Label "AI 加購包資料夾（約 4.7 GB，只需複製一次）" 22|Out-Null
-    $packBox=New-Object Windows.Forms.TextBox -Property @{Left=16;Top=$y;Width=490;Text=[string]$cfg.packSource};$form.Controls.Add($packBox)
+    # 預設找 OutlookAIManager\AI加購包；config.json 的 packSource 可改成共用資料夾。
+    $packDefault=[string]$cfg.packSource
+    if(!$packDefault){$packDefault='AI加購包'}
+    if(![IO.Path]::IsPathRooted($packDefault)){$packDefault=Join-Path $base $packDefault}
+    $packBox=New-Object Windows.Forms.TextBox -Property @{Left=16;Top=$y;Width=490;Text=$(if(Test-Path -LiteralPath (Join-Path $packDefault 'SHA256SUMS.txt')){$packDefault}else{''})};$form.Controls.Add($packBox)
     $browse=New-Object Windows.Forms.Button -Property @{Text='瀏覽…';Left=512;Top=($y-1);Width=94}
     $browse.Add_Click({$d=New-Object Windows.Forms.FolderBrowserDialog;if($d.ShowDialog() -eq 'OK'){$packBox.Text=$d.SelectedPath}})
     $form.Controls.Add($browse);$y+=34
@@ -133,15 +137,21 @@ function Copy-AiPack($source){
     if(!(Test-Path -LiteralPath $sums)){throw '加購包資料夾裡找不到 SHA256SUMS.txt'}
     $lines=@(Get-Content -LiteralPath $sums -Encoding utf8|Where-Object{$_ -match '^[0-9a-fA-F]{64}\s+\S'})
     $need=0;foreach($l in $lines){$need+=(Get-Item -LiteralPath (Join-Path $source ($l -split '\s+',2)[1])).Length}
-    if($freeGB*1GB -lt $need+1GB){throw "磁碟空間不足，需要約 $([math]::Ceiling($need/1GB)+1) GB"}
-    $job=Start-ThreadJob -ArgumentList $source,$PSScriptRoot,$lines -ScriptBlock{
-        param($source,$dest,$lines)
+    $inside=[IO.Path]::GetFullPath($source).StartsWith([IO.Path]::GetFullPath($base)+'\',[StringComparison]::OrdinalIgnoreCase)
+    if(!$inside -and $freeGB*1GB -lt $need+1GB){throw "磁碟空間不足，需要約 $([math]::Ceiling($need/1GB)+1) GB"}
+    # 加購包放在 OutlookAIManager 裡面時直接搬過去（同一顆磁碟，瞬間完成），不多佔一份空間。
+    $move=$inside
+    $job=Start-ThreadJob -ArgumentList $source,$PSScriptRoot,$lines,$move -ScriptBlock{
+        param($source,$dest,$lines,$move)
         foreach($l in $lines){
             $hash,$rel=$l -split '\s+',2
             $to=Join-Path $dest $rel
             New-Item -ItemType Directory -Force -Path (Split-Path $to -Parent)|Out-Null
-            Copy-Item -LiteralPath (Join-Path $source $rel) -Destination "$to.part" -Force
-            if((Get-FileHash -LiteralPath "$to.part" -Algorithm SHA256).Hash -ne $hash.ToUpperInvariant()){Remove-Item -LiteralPath "$to.part" -Force;throw "檔案不完整：$rel"}
+            if($move){Move-Item -LiteralPath (Join-Path $source $rel) -Destination "$to.part" -Force}
+            else{Copy-Item -LiteralPath (Join-Path $source $rel) -Destination "$to.part" -Force}
+            if((Get-FileHash -LiteralPath "$to.part" -Algorithm SHA256).Hash -ne $hash.ToUpperInvariant()){
+                if($move){Move-Item -LiteralPath "$to.part" -Destination (Join-Path $source $rel) -Force}else{Remove-Item -LiteralPath "$to.part" -Force}
+                throw "檔案不完整：$rel"}
             Move-Item -LiteralPath "$to.part" -Destination $to -Force
         }
     }
@@ -166,7 +176,6 @@ $ok.Add_Click({
         $sig=@($sigBox.Text -split '[,，]'|ForEach-Object{$_.Trim()}|Where-Object{$_})
         Set-Busy $true
         if(!$script:hasPack){
-            if($freeGB -lt 6){throw '磁碟剩餘空間不足 6 GB，無法放入 AI 模型。'}
             $src=$packBox.Text.Trim()
             if(!$src -or !(Test-Path -LiteralPath $src)){throw '請選擇 AI 加購包資料夾。'}
             Copy-AiPack $src
