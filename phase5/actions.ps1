@@ -106,6 +106,22 @@ function Get-Existing($source){
     }
     return $false
 }
+# 同一串往來有較新的來信，或本人已在這串回過信：舊的這封不再擬回覆，草稿只針對最新一封。
+function Test-NewerInThread($source){
+    try{
+        $conv=[string]$source.ConversationID
+        if(!$conv){return $false}
+        $topic=([string]$source.ConversationTopic).Replace("'","''")
+        foreach($box in @($source.Parent,$sent)){
+            foreach($m in $box.Items.Restrict("[ConversationTopic] = '$topic'")){
+                if($m.Class -ne 43 -or $m.EntryID -eq $source.EntryID -or [string]$m.ConversationID -ne $conv){continue}
+                $when=if($box -eq $sent){$m.SentOn}else{$m.ReceivedTime}
+                if($when -gt $source.ReceivedTime){return $true}
+            }
+        }
+    }catch{}
+    return $false
+}
 function Create-Prepared($source,$instruction,$entry){
     if($script:enable7F){Set-DraftPreference7F $source $instruction $entry}
     $kind=$instruction.kind
@@ -235,7 +251,7 @@ function Process-Source($mail,$key,$stableKey=''){
             Save-Progress
             return
         }
-        if($plan.drafts.Count -and (Get-Existing $mail)){
+        if($plan.drafts.Count -and ((Get-Existing $mail) -or (Test-NewerInThread $mail))){
             $plan=@{tag='待確認';drafts=@()}
         }
         $entry.needed=$plan.drafts.Count
