@@ -42,10 +42,10 @@ internal class Setup : Form
 				if (!string.IsNullOrEmpty(p) && File.Exists(Path.Combine(p, "RUN_5.exe"))) return p;
 			}
 			// 上次解除安裝時選了保留資料：裝回同一個位置，直接沿用。
-			using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Remove.KeptReg))
+			using (RegistryKey k = Registry.CurrentUser.OpenSubKey(KeptReg))
 			{
 				string p = k == null ? null : k.GetValue("KeptData") as string;
-				if (!string.IsNullOrEmpty(p) && File.Exists(Path.Combine(p, Remove.KeptMark))) return p;
+				if (!string.IsNullOrEmpty(p) && File.Exists(Path.Combine(p, KeptMark))) return p;
 			}
 		}
 		catch { }
@@ -214,6 +214,10 @@ internal class Setup : Form
 	}
 
 	// AI 模型已複製到本機的大型檔案：升級時整個資料夾搬到新版，不逐檔複製。
+	// 與 Uninstall.exe 相同：保留資料的記號檔與登錄位置。
+	private const string KeptMark = "保留資料.txt";
+	private const string KeptReg = "Software\\OutlookAIManager";
+
 	private static readonly string[] Moved = { "local_ai\\bin", "local_ai\\models" };
 
 	private static HashSet<string> oldProgram;
@@ -377,7 +381,7 @@ internal class Setup : Form
 
 	private bool Restoring()
 	{
-		return File.Exists(Path.Combine(target, Remove.KeptMark)) && !File.Exists(Path.Combine(target, "RUN_5.exe"));
+		return File.Exists(Path.Combine(target, KeptMark)) && !File.Exists(Path.Combine(target, "RUN_5.exe"));
 	}
 
 	// 沿用上次解除安裝時保留的設定和學習資料：裝好新程式，再把保留的資料帶進來。
@@ -399,12 +403,12 @@ internal class Setup : Form
 				Directory.Move(from, to);
 			}
 		}
-		string mark = Path.Combine(fresh, Remove.KeptMark);
+		string mark = Path.Combine(fresh, KeptMark);
 		if (File.Exists(mark)) File.Delete(mark);
 		Directory.Move(root, old);
 		Directory.Move(fresh, root);
 		try { DeleteTree(old); } catch { }
-		try { Registry.CurrentUser.DeleteSubKeyTree(Remove.KeptReg, false); } catch { }
+		try { Registry.CurrentUser.DeleteSubKeyTree(KeptReg, false); } catch { }
 	}
 
 	// ---------- AI 語氣回信（選用） ----------
