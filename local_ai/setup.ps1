@@ -6,11 +6,19 @@ Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 # 任何沒接住的錯誤：寫進 work\AI語氣回信設定-錯誤.txt，並跳出訊息，不會一閃就消失。
 trap{
     $log=Join-Path (Split-Path $PSScriptRoot -Parent) 'work\AI語氣回信設定-錯誤.txt'
+    try{if($splash){$splash.Close()}}catch{}
     try{"$(Get-Date -Format s)`n$($_|Out-String)`n$($_.ScriptStackTrace)"|Out-File -LiteralPath $log -Append -Encoding utf8}catch{}
     [Windows.Forms.MessageBox]::Show("設定畫面發生錯誤：`n$($_.Exception.Message)`n`n詳細內容已存到：`n$log",'AI 語氣回信')|Out-Null
     exit 1
 }
 $base=Split-Path $PSScriptRoot -Parent
+$launchLog=Join-Path $base 'work\AI語氣回信設定-紀錄.txt'
+function Write-LaunchLog($text){try{"$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $text"|Out-File -LiteralPath $launchLog -Append -Encoding utf8}catch{}}
+Write-LaunchLog '啟動'
+# 讀 Outlook 要幾秒，先顯示「準備中」，免得以為沒開。
+$splash=New-Object Windows.Forms.Form -Property @{Text='AI 語氣回信（選用）';Width=360;Height=110;StartPosition='CenterScreen';FormBorderStyle='FixedDialog';ControlBox=$false;TopMost=$true;ShowInTaskbar=$true}
+$splash.Controls.Add((New-Object Windows.Forms.Label -Property @{Text='正在讀取 Outlook，請稍候…';Left=20;Top=24;Width=320;Height=30;Font=(New-Object Drawing.Font('Microsoft JhengHei UI',11))}))
+$splash.Show();$splash.Activate();[Windows.Forms.Application]::DoEvents()
 $python=Join-Path $base 'runtime\python\python.exe'
 $env:TMP=$env:TEMP=Join-Path $base 'work'
 . (Join-Path $PSScriptRoot 'tone\tone.ps1')
@@ -47,6 +55,7 @@ try{
     try{$winName=[string](Get-CimInstance Win32_UserAccount -Filter "Name='$env:USERNAME' AND Domain='$env:USERDOMAIN'").FullName}catch{}
     try{$curName=[string]$ns.CurrentUser.Name}catch{}
 }catch{
+    $splash.Close();Write-LaunchLog "Outlook 連線失敗：$($_.Exception.Message)"
     [Windows.Forms.MessageBox]::Show('請先開啟並登入 Classic Outlook，再執行一次。','AI 語氣回信')|Out-Null
     exit 1
 }
@@ -206,4 +215,7 @@ $off.Add_Click({
     Set-Status '已關閉並刪除語氣範例。回覆草稿會用原本的範本。'
 })
 $close.Add_Click({$form.Close()})
+$splash.Close();$splash.Dispose()
+$form.Add_Shown({$form.TopMost=$true;$form.Activate();$form.TopMost=$false;Write-LaunchLog '畫面已開啟'})
 [void]$form.ShowDialog()
+Write-LaunchLog '關閉'
