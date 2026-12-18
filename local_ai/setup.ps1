@@ -1,6 +1,6 @@
-param([switch]$Remove,[string]$PackSource)  # PackSource：安裝程式找到的 AI 加購包
+param([switch]$Remove,[string]$PackSource)  # PackSource：安裝程式找到的 AI 模型
 # AI 語氣回信（選用）的第一次設定、重建範例與關閉。只讀 Outlook，不寄信、不改信。
-# 寫入：local_ai\tone\user.json（名字、簽名、啟用）、local_ai\tone\pool.bin（加密範例）、local_ai\bin 與 local_ai\models（AI 加購包）。
+# 寫入：local_ai\tone\user.json（名字、簽名、啟用）、local_ai\tone\pool.bin（加密範例）、local_ai\bin 與 local_ai\models（AI 模型）。
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 # 啟動檔用的黑色主控台視窗：一開始就藏起來；出錯時再叫出來，讓錯誤看得到。
@@ -110,10 +110,10 @@ Add-Label '簽名檔從哪一行開始（用逗號分隔，可多個；AI 學語
 $sigBox=New-Object Windows.Forms.TextBox -Property @{Left=16;Top=$y;Width=590;Text=($markers -join ', ')};$form.Controls.Add($sigBox);$y+=32
 $packBox=$null
 if(!$hasPack){
-    Add-Label "AI 加購包資料夾（約 4.7 GB，只需複製一次）" 22|Out-Null
-    # 預設找 OutlookAIManager\AI加購包；config.json 的 packSource 可改成共用資料夾。
+    Add-Label "AI Model 資料夾（約 4.7 GB，只需複製一次）" 22|Out-Null
+    # 預設找 OutlookAIManager\AI Model（舊名 AI加購包 也接受）；config.json 的 packSource 可改成共用資料夾。
     $packDefault=if($PackSource){$PackSource}else{[string]$cfg.packSource}
-    if(!$packDefault){$packDefault='AI加購包'}
+    if(!$packDefault){$packDefault=if(Test-Path -LiteralPath (Join-Path $base 'AI加購包\SHA256SUMS.txt')){'AI加購包'}else{'AI Model'}}
     if(![IO.Path]::IsPathRooted($packDefault)){$packDefault=Join-Path $base $packDefault}
     $packBox=New-Object Windows.Forms.TextBox -Property @{Left=16;Top=$y;Width=490;Text=$(if(Test-Path -LiteralPath (Join-Path $packDefault 'SHA256SUMS.txt')){$packDefault}else{''})};$form.Controls.Add($packBox)
     $browse=New-Object Windows.Forms.Button -Property @{Text='瀏覽…';Left=512;Top=($y-1);Width=94}
@@ -148,15 +148,15 @@ function Update-State {
 }
 function Set-Busy($busy){foreach($b in @($ok,$test,$off,$close)){$b.Enabled=!$busy};[Windows.Forms.Application]::DoEvents()}
 
-# AI 加購包：bin\、models\、SHA256SUMS.txt（每行「雜湊  相對路徑」）。複製後核對，不完整就不啟用。
+# AI 模型：bin\、models\、SHA256SUMS.txt（每行「雜湊  相對路徑」）。複製後核對，不完整就不啟用。
 function Copy-AiPack($source){
     $sums=Join-Path $source 'SHA256SUMS.txt'
-    if(!(Test-Path -LiteralPath $sums)){throw '加購包資料夾裡找不到 SHA256SUMS.txt'}
+    if(!(Test-Path -LiteralPath $sums)){throw 'AI Model 資料夾裡找不到 SHA256SUMS.txt'}
     $lines=@(Get-Content -LiteralPath $sums -Encoding utf8|Where-Object{$_ -match '^[0-9a-fA-F]{64}\s+\S'})
     $need=0;foreach($l in $lines){$need+=(Get-Item -LiteralPath (Join-Path $source ($l -split '\s+',2)[1])).Length}
     $inside=[IO.Path]::GetFullPath($source).StartsWith([IO.Path]::GetFullPath($base)+'\',[StringComparison]::OrdinalIgnoreCase)
     if(!$inside -and $freeGB*1GB -lt $need+1GB){throw "磁碟空間不足，需要約 $([math]::Ceiling($need/1GB)+1) GB"}
-    # 加購包放在 OutlookAIManager 裡面時直接搬過去（同一顆磁碟，瞬間完成），不多佔一份空間。
+    # AI 模型放在 OutlookAIManager 裡面時直接搬過去（同一顆磁碟，瞬間完成），不多佔一份空間。
     $move=$inside
     $job=Start-ThreadJob -ArgumentList $source,$PSScriptRoot,$lines,$move -ScriptBlock{
         param($source,$dest,$lines,$move)
@@ -176,7 +176,7 @@ function Copy-AiPack($source){
     $bar.Style='Marquee'
     # 工作剛建立時是 NotStarted，要等到真正結束（Completed／Failed／Stopped）才收結果。
     while($job.State -in 'NotStarted','Running'){
-        Set-Status ("正在複製並核對 AI 加購包…已 {0:N0} 秒" -f ((Get-Date)-$t0).TotalSeconds)
+        Set-Status ("正在複製並核對 AI 模型…已 {0:N0} 秒" -f ((Get-Date)-$t0).TotalSeconds)
         Start-Sleep -Milliseconds 300
     }
     $bar.Style='Blocks'
@@ -194,7 +194,7 @@ $ok.Add_Click({
         Set-Busy $true
         if(!$script:hasPack){
             $src=$packBox.Text.Trim()
-            if(!$src -or !(Test-Path -LiteralPath $src)){throw '請選擇 AI 加購包資料夾。'}
+            if(!$src -or !(Test-Path -LiteralPath $src)){throw '請選擇 AI Model 資料夾。'}
             Copy-AiPack $src
             $script:hasPack=$true
         }

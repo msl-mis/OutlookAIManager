@@ -5,7 +5,7 @@ param(
     [string]$Version='1.3'
 )
 # 產生安裝檔「Outlook AI 秘書 安裝.exe」（內含 Uninstall.exe）。使用者電腦只放最新版，不留舊版說明或開發用檔案。只用 Windows 內建的 C# 編譯器。
-# 程式檔取自這個 git 庫目前的版本（工作目錄需乾淨）。AI 加購包不包進安裝檔，請另外放在安裝檔旁的「AI加購包」。
+# 程式檔取自這個 git 庫目前的版本（工作目錄需乾淨）。AI 模型不包進安裝檔，請另外放在安裝檔旁的「AI Model」。
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $repo=Split-Path $PSScriptRoot -Parent

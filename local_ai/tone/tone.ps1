@@ -132,7 +132,7 @@ function Get-AiReply($mail,$entry){
 # 「AI語氣回信設定」, and the first time only (asked.txt), opens the setup screen. Never blocks the scan.
 function Invoke-ToneFirstRun($base){
     $local=Join-Path $base 'local_ai'
-    $pack=(Test-Path -Path (Join-Path $local 'models\*.gguf')) -or (Test-Path -LiteralPath (Join-Path $base 'AI加購包\SHA256SUMS.txt'))
+    $pack=(Test-Path -Path (Join-Path $local 'models\*.gguf')) -or (Test-Path -LiteralPath (Join-Path $base 'AI Model\SHA256SUMS.txt')) -or (Test-Path -LiteralPath (Join-Path $base 'AI加購包\SHA256SUMS.txt'))
     if(!$pack){return}
     $cmd=Join-Path $local 'AI語氣回信設定.cmd'
     try{

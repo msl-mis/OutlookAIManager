@@ -17,7 +17,9 @@ internal class Setup : Form
 {
 	private const string reg = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OutlookAIManager.Run5";
 
-	private const string PackName = "AI加購包";
+	private const string PackName = "AI Model";
+
+	private const string OldPackName = "AI加購包"; // 舊名稱，仍然接受
 
 	private const string AppName = "OutlookAIManager";
 
@@ -205,7 +207,7 @@ internal class Setup : Form
 		}
 	}
 
-	// AI 加購包已複製到本機的大型檔案：升級時整個資料夾搬到新版，不逐檔複製。
+	// AI 模型已複製到本機的大型檔案：升級時整個資料夾搬到新版，不逐檔複製。
 	private static readonly string[] Moved = { "local_ai\\bin", "local_ai\\models" };
 
 	private static HashSet<string> oldProgram;
@@ -357,10 +359,10 @@ internal class Setup : Form
 		return Path.GetDirectoryName(Application.ExecutablePath);
 	}
 
-	// 找 AI 加購包：安裝檔旁邊，或安裝目錄裡的「AI加購包」資料夾。
+	// 找 AI 模型：安裝檔旁邊，或安裝目錄裡的「AI Model」資料夾（舊名「AI加購包」也接受）。
 	private string FindPack()
 	{
-		foreach (string d in new string[] { Path.Combine(ExeDir(), PackName), Path.Combine(target, PackName) })
+		foreach (string d in new string[] { Path.Combine(ExeDir(), PackName), Path.Combine(target, PackName), Path.Combine(ExeDir(), OldPackName), Path.Combine(target, OldPackName) })
 		{
 			if (File.Exists(Path.Combine(d, "SHA256SUMS.txt"))) return d;
 		}
@@ -378,7 +380,7 @@ internal class Setup : Form
 		return Math.Round(new Microsoft.VisualBasic.Devices.ComputerInfo().TotalPhysicalMemory / 1073741824.0, 1);
 	}
 
-	// 開啟 AI 語氣回信設定畫面（同意、名字與簽名、複製加購包、建立語氣範例都在那裡做）。
+	// 開啟 AI 語氣回信設定畫面（同意、名字與簽名、複製 AI 模型、建立語氣範例都在那裡做）。
 	private void StartAiSetup(string pack)
 	{
 		string pwsh = Path.Combine(target, "runtime\\pwsh\\pwsh.exe");
@@ -552,7 +554,7 @@ internal class Setup : Form
 			else
 			{
 				ai.Enabled = true;
-				Desk.Text(this, "已找到 AI 加購包：\n" + pack + "\n安裝完成後會開啟設定畫面，由你勾選同意、核對名字與簽名後，才會讀取寄件備份（最近 6 個月、最多 2,000 封）。", 200, 110, false);
+				Desk.Text(this, "已找到 AI 模型：\n" + pack + "\n安裝完成後會開啟設定畫面，由你勾選同意、核對名字與簽名後，才會讀取寄件備份（最近 6 個月、最多 2,000 封）。", 200, 110, false);
 				if (ram < 15.5)
 				{
 					Label w = Desk.Text(this, "這台電腦記憶體 " + ram + " GB，低於建議的 16 GB。仍可自行選擇啟用，但每封回信可能要 30 秒以上，AI 寫信時 Outlook 和 Excel 偶爾會變慢；記憶體不夠時會自動改用範本草稿。", 318, 90, false);

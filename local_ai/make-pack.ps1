@@ -1,9 +1,9 @@
 param(
     [Parameter(Mandatory)][string]$Bin,     # llama.cpp 資料夾（含 llama-server.exe 與 DLL）
     [Parameter(Mandatory)][string]$Model,   # gemma-4-E4B-it-Q4_0.gguf
-    [Parameter(Mandatory)][string]$Out      # 輸出的 AI 加購包資料夾，例如共用資料夾
+    [Parameter(Mandatory)][string]$Out      # 輸出的 AI Model資料夾，例如共用資料夾
 )
-# 做「AI 加購包」：bin\、models\、SHA256SUMS.txt。setup.ps1 會照 SHA256SUMS 複製並核對。
+# 做「AI Model」資料夾：bin\、models\、SHA256SUMS.txt。setup.ps1 會照 SHA256SUMS 複製並核對。
 $ErrorActionPreference='Stop'
 New-Item -ItemType Directory -Force -Path (Join-Path $Out 'bin'),(Join-Path $Out 'models')|Out-Null
 Get-ChildItem -LiteralPath $Bin -File|Where-Object{$_.Extension -in '.exe','.dll' -or $_.Name -like 'LICENSE*'}|

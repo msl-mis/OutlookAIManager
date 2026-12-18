@@ -9,7 +9,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 // Uninstall.exe：只刪除未經變更的程式檔（program.lst 列出路徑與雜湊），其餘本機資料移到「保留資料」資料夾。
-// 1.3 起：AI 語氣範例與個人設定（名字、簽名）直接刪除，AI 加購包（模型與執行檔）一併移除。
+// 1.3 起：AI 語氣範例與個人設定（名字、簽名）直接刪除，AI 模型（模型與執行檔）一併移除。
 internal class Remove
 {
 	public const string Reg = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OutlookAIManager.Run5";
@@ -114,7 +114,7 @@ internal class Remove
 		RemoveLink(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "AI語氣回信設定.lnk"), Path.Combine(Root, "local_ai\\AI語氣回信設定.cmd"));
 	}
 
-	// AI 語氣回信：個人語氣範例、名字與簽名不留存；AI 加購包（約 4.7 GB）一併移除。
+	// AI 語氣回信：個人語氣範例、名字與簽名不留存；AI 模型（約 4.7 GB）一併移除。
 	private static void RemoveTone(string root)
 	{
 		foreach (string rel in new string[] { "local_ai\\tone\\user.json", "local_ai\\tone\\pool.bin", "local_ai\\tone\\pool.bin.tmp", "local_ai\\tone\\user.json.tmp", "local_ai\\tone\\asked.txt" })
