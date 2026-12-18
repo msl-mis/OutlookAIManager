@@ -1,6 +1,6 @@
 param(
-    # 1.2 安裝檔：取它內嵌的 team.zip 當底（內含 runtime、RUN_5.exe、ACadSharp.dll 等不進版控的檔案）
-    [string]$BaseSetup='D:\Claude\OutlookAI-base\OutlookAI-Setup-1.2.exe',
+    # 任一舊版安裝檔：只取它內嵌 team.zip 裡不進版控的檔案（runtime、ACadSharp.dll、預設 local.json、THIRD-PARTY.txt）
+    [string]$BaseSetup=$(foreach($c in 'D:\Claude\OutlookAI-base\OutlookAI-Setup-1.2.exe','D:\Claude\Outlook AI 秘書\Outlook AI 秘書 安裝.exe'){if(Test-Path -LiteralPath $c){$c;break}}),
     [string]$Out='D:\Claude\Outlook AI 秘書',
     [string]$Version=(Get-Content (Join-Path $PSScriptRoot 'version.txt') -Raw).Trim(),
     # 正式發行：把這次產生的 RUN_5.exe／start.ps1 雜湊記進 releases.txt，之後的版本才能從這版就地升級（記完請提交）。
@@ -23,17 +23,22 @@ try{
     Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
 
     # 1. 1.2 的 team.zip 當底
-    $asm=[Reflection.Assembly]::LoadFile($BaseSetup)
+    $asm=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($BaseSetup))
     $base=Join-Path $work 'base.zip'
     $s=$asm.GetManifestResourceStream('team.zip');$f=[IO.File]::Create($base);$s.CopyTo($f);$f.Close();$s.Close()
     [IO.Compression.ZipFile]::ExtractToDirectory($base,$stage)
-    # 1.2 的底是舊的資料夾結構（phase2b…phase7f）：只留不在版控的兩樣（預設 local.json、ACadSharp.dll），搬到 app 下的新位置，其餘舊程式檔不要。
-    $oldRun5=(Get-FileHash -LiteralPath (Join-Path $stage 'RUN_5.exe') -Algorithm SHA256).Hash
-    New-Item -ItemType Directory -Force (Join-Path $stage 'app\habits'),(Join-Path $stage 'app\drawings')|Out-Null
-    Move-Item (Join-Path $stage 'phase3\local.json') (Join-Path $stage 'app\habits\local.json')
-    Move-Item (Join-Path $stage 'phase6g\lib') (Join-Path $stage 'app\drawings\lib')
-    Get-ChildItem $stage -Directory -Filter 'phase*'|Remove-Item -Recurse -Force
-    foreach($old in 'RUN_5.exe','matching_2d.py','rules_2d.json'){Remove-Item (Join-Path $stage $old) -Force -ErrorAction SilentlyContinue}
+    # 只留不在版控的檔案，搬到 1.4 的位置；其餘（舊程式檔、舊主程式、舊說明）一律不要。
+    $keep=Join-Path $work 'keep'
+    New-Item -ItemType Directory -Force $keep,(Join-Path $keep 'app\habits'),(Join-Path $keep 'app\drawings')|Out-Null
+    foreach($m in @(@('runtime','runtime'),@('THIRD-PARTY.txt','THIRD-PARTY.txt'),@('phase3\local.json','app\habits\local.json'),@('app\habits\local.json','app\habits\local.json'),@('phase6g\lib','app\drawings\lib'),@('app\drawings\lib','app\drawings\lib'))){
+        $from=Join-Path $stage $m[0]
+        if(Test-Path -LiteralPath $from){Move-Item -LiteralPath $from (Join-Path $keep $m[1]) -Force}
+    }
+    foreach($need in 'runtime','THIRD-PARTY.txt','app\habits\local.json','app\drawings\lib\ACadSharp.dll'){if(!(Test-Path -LiteralPath (Join-Path $keep $need))){throw "底版缺少 $need"}}
+    Remove-Item $stage -Recurse -Force
+    Move-Item $keep $stage
+    # 1.2 的 RUN_5.exe 雜湊（1.1／1.2 升級核對用）
+    $oldRun5='8D5BACC4B4E9C908993D409C6B5CF1590AAC4BBC24AA104377AE54E0B84FD04B'
 
     # 2. 蓋上這個庫的程式檔（安裝程式原始碼、說明文件與另行內嵌的檔案除外）
     $skip='^(README\.md|\.gitignore|installer/.*|FolderInit\.ps1|使用說明.*)$'
