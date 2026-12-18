@@ -56,7 +56,9 @@ try{
     try{$curName=[string]$ns.CurrentUser.Name}catch{}
 }catch{
     $splash.Close();Write-LaunchLog "Outlook 連線失敗：$($_.Exception.Message)"
-    [Windows.Forms.MessageBox]::Show('請先開啟並登入 Classic Outlook，再執行一次。','AI 語氣回信')|Out-Null
+    $admin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $msg=if($admin){'請不要用「以系統管理員身分執行」開這個設定。系統管理員身分讀不到一般身分開著的 Outlook。請直接雙擊 AI語氣回信設定.cmd。'}else{'請先開啟並登入 Classic Outlook，再執行一次。'}
+    [Windows.Forms.MessageBox]::Show($msg,'AI 語氣回信')|Out-Null
     exit 1
 }
 $guess=@()
