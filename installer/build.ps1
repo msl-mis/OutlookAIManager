@@ -1,6 +1,6 @@
 param(
     # 任一舊版安裝檔：只取它內嵌 team.zip 裡不進版控的檔案（runtime、ACadSharp.dll、預設 local.json、THIRD-PARTY.txt）
-    [string]$BaseSetup=$(foreach($c in 'D:\Claude\OutlookAI-base\OutlookAI-Setup-1.2.exe','D:\Claude\Outlook AI 秘書\Outlook AI 秘書 安裝.exe'){if(Test-Path -LiteralPath $c){$c;break}}),
+    [string]$BaseSetup=$(@(Get-Item -LiteralPath 'D:\Claude\OutlookAI-base\OutlookAI-Setup-1.2.exe' -ErrorAction SilentlyContinue)+@(Get-ChildItem -LiteralPath 'D:\Claude\Outlook AI 秘書' -Filter *.exe -ErrorAction SilentlyContinue|Sort-Object LastWriteTime -Descending)|Select-Object -First 1 -ExpandProperty FullName),
     [string]$Out='D:\Claude\Outlook AI 秘書',
     [string]$Version=(Get-Content (Join-Path $PSScriptRoot 'version.txt') -Raw).Trim(),
     # 正式發行：把這次產生的 RUN_5.exe／start.ps1 雜湊記進 releases.txt，之後的版本才能從這版就地升級（記完請提交）。
