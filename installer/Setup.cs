@@ -668,12 +668,66 @@ internal class Setup : Form
 	// 已安裝時的更新畫面（同一個視窗，不另跳視窗）：選項、更新進度、AI 語氣設定、完成頁都在這裡。
 	private bool updating;
 
+	private string InstalledVersion()
+	{
+		try
+		{
+			string v = FileVersionInfo.GetVersionInfo(AppPath()).ProductVersion;
+			return string.IsNullOrEmpty(v) || v.StartsWith("1.0") ? null : v;
+		}
+		catch { return null; }
+	}
+
+	// 比目前安裝的版本新的更新內容（取自內嵌的 changes.txt）。
+	private static string Changes(string from)
+	{
+		List<string> lines = new List<string>();
+		try
+		{
+			using (StreamReader r = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("changes"), System.Text.Encoding.UTF8))
+			{
+				string line;
+				bool take = false;
+				while ((line = r.ReadLine()) != null)
+				{
+					if (line.StartsWith("#") && !line.StartsWith("##")) continue;
+					if (line.StartsWith("## "))
+					{
+						string v = line.Substring(3).Trim();
+						take = from == null ? lines.Count == 0 : Newer(v, from);
+						continue;
+					}
+					if (take && line.Trim().Length > 0 && lines.Count < 5) lines.Add("・" + line.Trim());
+				}
+			}
+		}
+		catch { }
+		return lines.Count > 0 ? string.Join("\n", lines.ToArray()) : "・程式修正與改善。";
+	}
+
+	private static bool Newer(string a, string b)
+	{
+		try { return new Version(Pad(a)) > new Version(Pad(b)); } catch { return true; }
+	}
+
+	private static string Pad(string v)
+	{
+		string[] p = v.Split('-')[0].Split('.');
+		List<string> q = new List<string>(p);
+		while (q.Count < 3) q.Add("0");
+		return string.Join(".", q.ToArray());
+	}
+
 	private void UpdatePage(string error)
 	{
 		updating = true;
 		Controls.Clear();
 		Desk.Text(this, "更新 Outlook AI 秘書", 20, 45, true);
-		Desk.Text(this, "這台電腦已經安裝 Outlook AI 秘書：\n" + target + "\n\n更新到版本 " + Ver.Version + "。帳戶、設定、紀錄和學習資料都會保留。\n更新前請先在通知區域的信封圖示按右鍵，選「結束 Outlook AI 秘書」。", 74, 120, false);
+		string from = InstalledVersion();
+		Desk.Text(this, (from != null ? "目前版本 " + from + "，" : "") + "更新到版本 " + Ver.Version + "。帳戶、設定、紀錄和學習資料都會保留。\n更新前請先在通知區域的信封圖示按右鍵，選「結束 Outlook AI 秘書」。", 70, 66, false);
+		Label head = Desk.Text(this, "本次更新內容", 140, 24, false);
+		head.Font = new System.Drawing.Font(head.Font, System.Drawing.FontStyle.Bold);
+		Desk.Text(this, Changes(from), 166, 90, false);
 		bool tracking0 = false;
 		try
 		{
@@ -681,7 +735,7 @@ internal class Setup : Form
 			tracking0 = st.ContainsKey("caseTracking") && object.Equals(st["caseTracking"], true);
 		}
 		catch { }
-		CheckBox track = Desk.Choice(this, "啟用案件追蹤、提醒及主管早報（比對本人寄件、在本機學習）", 204, tracking0);
+		CheckBox track = Desk.Choice(this, "啟用案件追蹤、提醒及主管早報（比對本人寄件、在本機學習）", 262, tracking0);
 		Controls.Add(track);
 		string pack = FindPack();
 		bool hasAi = File.Exists(Path.Combine(target, "local_ai\\tone\\user.json"));
@@ -689,15 +743,15 @@ internal class Setup : Form
 		if (!hasAi && (pack != null || PackInstalled()))
 		{
 			string[] hw = Hardware(RamGB());
-			setAi = Desk.Choice(this, "更新後設定 AI 語氣回信", 240, hw[0] == "ok");
+			setAi = Desk.Choice(this, "更新後設定 AI 語氣回信", 294, hw[0] == "ok");
 			Controls.Add(setAi);
 			if (hw[0] == "no") setAi.Enabled = false;
-			Label v = Desk.Text(this, hw[2], 272, 80, false);
+			Label v = Desk.Text(this, hw[2], 324, 76, false);
 			v.ForeColor = hw[0] == "ok" ? System.Drawing.Color.DarkGreen : hw[0] == "slow" ? System.Drawing.Color.DarkOrange : System.Drawing.Color.DarkRed;
 		}
 		if (error != null)
 		{
-			Label e = Desk.Text(this, "未能完成更新：" + error, 360, 90, false);
+			Label e = Desk.Text(this, "未能完成更新：" + error, 404, 64, false);
 			e.ForeColor = System.Drawing.Color.DarkRed;
 		}
 		back = Desk.Btn(this, "不更新，開啟秘書", 24, 473, 190);

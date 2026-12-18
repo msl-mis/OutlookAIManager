@@ -112,7 +112,7 @@ $released		new string[] { "$run5", "$start" }
     New-Item -ItemType Directory -Force $Out|Out-Null
     $exe=Join-Path $Out 'Outlook AI 秘書 安裝.exe'
     & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/win32icon:$icon" "/out:$exe" $refs '/r:System.Web.Extensions.dll' '/r:System.IO.Compression.dll' '/r:System.IO.Compression.FileSystem.dll' '/r:Microsoft.VisualBasic.dll' `
-        "/resource:$zip,team.zip" "/resource:$work\Uninstall.exe,remove" "/resource:$(Join-Path $repo 'FolderInit.ps1'),folder" "/resource:$guide,guide" `
+        "/resource:$zip,team.zip" "/resource:$work\Uninstall.exe,remove" "/resource:$(Join-Path $repo 'FolderInit.ps1'),folder" "/resource:$guide,guide" "/resource:$(Join-Path $PSScriptRoot 'changes.txt'),changes" `
         (Join-Path $PSScriptRoot 'Setup.cs') (Join-Path $PSScriptRoot 'Desk.cs') (Join-Path $work 'Ver.cs')
     if($LASTEXITCODE){throw '安裝檔編譯失敗'}
     "完成：$exe（$([math]::Round((Get-Item $exe).Length/1MB)) MB）"
