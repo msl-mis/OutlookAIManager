@@ -18,6 +18,42 @@ function Resolve-BriefFolder {
     $state.briefFolder=$dest7.EntryID
     return $dest7
 }
+# 早報上的每一封信：用原信代碼回 Outlook 讀主旨，並核對和當初處理的是同一個主旨。
+# 原信找不到時改看 AI秘書 裡同一封信的草稿（草稿主旨和原信相同）；都找不到就保留「讀不到」的說明。
+function Get-BriefSubject([string]$source7){
+    $entry7=$state.records[$source7]
+    if(!$entry7 -or !$entry7.subjectHash){return ''}
+    # movedEid：本人把信移到其他資料夾後的新代碼
+    $ids7=@($entry7.eid,$entry7.movedEid)+@(foreach($op7 in @($entry7.actions)){if($op7){$op7.item7d}})
+    foreach($id7 in $ids7){
+        if(!$id7){continue}
+        try{
+            $m7=$ctx.GetItemFromID($id7,$inbox.StoreID)
+            if($m7 -and (Get-Key ('s'+$m7.Subject)) -ceq $entry7.subjectHash){
+                $text7=([string]$m7.Subject -replace '\s+',' ').Trim()
+                if(!$text7){return '（無主旨）'}
+                return $text7
+            }
+        }catch{
+            # Outlook 一時忙碌：整份早報稍後再建，不要留下空的主旨
+            if((Get-ErrorInfo $_).category -eq 'outlook_busy'){throw}
+        }
+    }
+    return ''
+}
+function Add-BriefSubjects([string]$html7){
+    $page7=[Text.StringBuilder]::new()
+    $at7=0
+    foreach($hit7 in [regex]::Matches($html7,'<!--mail:([0-9A-Fa-f]{64})-->(.*?)<!--/mail-->')){
+        [void]$page7.Append($html7.Substring($at7,$hit7.Index-$at7))
+        $text7=Get-BriefSubject $hit7.Groups[1].Value
+        if($text7){$text7=[Net.WebUtility]::HtmlEncode($text7)}else{$text7=$hit7.Groups[2].Value}
+        [void]$page7.Append($text7)
+        $at7=$hit7.Index+$hit7.Length
+    }
+    [void]$page7.Append($html7.Substring($at7))
+    return $page7.ToString()
+}
 function Get-BriefContent([datetime]$today){
     $morning7=$today.ToString('yyyy-MM-dd')
     $day7=$today.AddDays(-1).ToString('yyyy-MM-dd')
@@ -25,7 +61,7 @@ function Get-BriefContent([datetime]$today){
     $expected7=$today.ToString('yyyy 年 MM 月 dd 日')
     $cutoff7=$today.AddDays(-1).ToString('yyyy 年 MM 月 dd 日')
     if(!$html7.Contains("業務早報") -or !$html7.Contains($expected7) -or !$html7.Contains("統計截至 $cutoff7")){throw 'Report date mismatch'}
-    return @{subject="AI秘書早報｜$morning7｜案件總結與個人化學習";html=$html7}
+    return @{subject="AI秘書早報｜$morning7｜案件總結與個人化學習";html=(Add-BriefSubjects $html7)}
 }
 function Test-BriefItem($m,$id7,$subject7){
     if(!$m -or $m.Class -ne 43 -or $m.Sent -or $m.Subject -cne $subject7 -or $m.Recipients.Count -ne 0 -or $m.Attachments.Count -ne 0){return $false}

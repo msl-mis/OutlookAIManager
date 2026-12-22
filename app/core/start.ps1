@@ -87,6 +87,12 @@ function Start-Scan {
     $now=Get-Date
     if($script:enable7B){Confirm-Sent}
     Scan-BusinessFolders $now
+    $script:step='重試暫時失敗的郵件'
+    Retry-Pending $now
+    if($script:enable6E){
+        $script:step='核對已移走的郵件標籤'
+        try{Update-MovedLabels (Get-Date)}catch{}
+    }
     $script:step='核對本人寄件'
     if(!$script:enable7B -and (!$teamMode -or $settings.learning)){Confirm-Sent}
     try{Update-RuleLearning}catch{}
@@ -113,9 +119,10 @@ function Start-Scan {
     $techCheck=@($state.records.Values|Where-Object techStatus -in @('待核對','解析失敗')).Count
     $ocrCount=@($state.records.Values|Where-Object ocrPages -gt 0).Count
     $smartWaiting=@($state.records.Values|Where-Object status -eq '6E待建稿').Count
+    $retryWaiting=@($state.records.Values|Where-Object status -eq '待重試').Count
     $smartBuilt=@($state.records.Values|Where-Object smartBuilt -eq $true).Count
     $v=$state.scopeInfo
-    return "新草稿 → AI秘書 ｜ 業務資料夾 $($v.checked)/$($v.folders) ｜ 本輪新信 $($v.processed) ｜ 掃描異常 $($v.failed) ｜ 已核對草稿 $num ｜ 需核對 $issue ｜ 本機摘要 $rfqCount 份，異常 $rfqFailed ｜ 6B 已擷取 $techCount 封，需核對 $techCheck 封 ｜ 6C OCR $ocrCount 封 ｜ 6E 待建稿 $smartWaiting，已建雙稿 $smartBuilt ｜ $script:briefStatus　$script:notice7e　$script:notice7f　$script:caseNotice $script:notice7d"
+    return "新草稿 → AI秘書 ｜ 業務資料夾 $($v.checked)/$($v.folders) ｜ 本輪新信 $($v.processed) ｜ 掃描異常 $($v.failed) ｜ 已核對草稿 $num ｜ 需核對 $issue ｜ 待重試 $retryWaiting ｜ 本機摘要 $rfqCount 份，異常 $rfqFailed ｜ 6B 已擷取 $techCount 封，需核對 $techCheck 封 ｜ 6C OCR $ocrCount 封 ｜ 6E 待建稿 $smartWaiting，已建雙稿 $smartBuilt ｜ $script:briefStatus　$script:notice7e　$script:notice7f　$script:caseNotice $script:notice7d"
 }
 $guard=$null
 if(!$Probe){
@@ -182,6 +189,8 @@ try{
             if(Test-TrayStop){$stop=$true;break}
             if(!$TrayId -and ![Console]::IsInputRedirected -and [Console]::KeyAvailable -and [Console]::ReadKey($true).Key -eq 'Q'){$stop=$true;break}
             if($script:bell7e){try{[Windows.Forms.Application]::DoEvents()}catch{}}
+            # 兩輪掃描之間也檢查有沒有信被移走，標籤才會很快消失（函式自己控制間隔）
+            if($script:enable6E -and $message -like '新草稿*'){try{Update-MovedLabels (Get-Date)}catch{}}
             Start-Sleep -Milliseconds 300
         }
     }until($stop)

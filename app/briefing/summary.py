@@ -47,8 +47,8 @@ def load_cases(c,data):
         label=re.sub(r'[^0-9A-Za-z一-鿿 ._-]','',r.get('label7f') or '')[:36].strip()
         contact=next((o['contact'][:10] for o in actions.values() if o.get('contact')),None)
         identity=label or ('來源 '+contact if contact else '來源待確認')
-        cases[cid]=dict(label=identity+' · '+cid[:10],opened=opened,ops=actions,uncertain={},rows=[],branches=defaultdict(list),
-            needs=json.loads(raw) if raw else None)
+        cases[cid]=dict(source=src,label=identity+' · '+cid[:10],opened=opened,ops=actions,uncertain={},rows=[],branches=defaultdict(list),
+            needs=json.loads(raw) if raw else None,moved=bool(r.get('movedAt')),deleted=bool(r.get('deletedAt')))
     for row in c.execute('SELECT case_id,id,role,stage,created,sent,mid FROM outgoing ORDER BY created,id'):
         obj=cases[row[0]]
         obj['rows'].append(row[1:])
@@ -133,8 +133,11 @@ def daily(day,cases,resolved,days,metrics=None):
             if not work:work.append(review['status'])
         if not case['needs']:work.append('原始需求待確認')
         if not work:work.append('後續進度待確認')
-        todo.append(('到期未配對' not in ''.join(work),label,'  '+label+'　'+'；'.join(dict.fromkeys(work))))
-    if metrics is not None:metrics.extend((cnt,todo,changes,rates))
+        todo.append(('到期未配對' not in ''.join(work),label,'  '+label+'　'+'；'.join(dict.fromkeys(work)),case['source'],case['opened']))
+    # 本人已把原信移到其他資料夾或刪除＝處理過了：早報不列，日報仍保留。
+    # 刪除的信若要恢復列出，拿掉 or case.get('deleted') 即可。
+    moved={case['source'] for case in cases.values() if case.get('moved') or case.get('deleted')}
+    if metrics is not None:metrics.extend((cnt,[t for t in todo if t[3] not in moved],changes,rates))
     report=[f'{begin}　業務案件日報（台北時間）',
         f"當日寄出　回覆 B {cnt['B']}　轉發及追問 C {cnt['C']}　正式回覆 E {cnt['E']}",
         f"有收件時間的新案 A {cnt['新收原信']}　當日配對內部回信 D {cnt['D']}　提醒紀錄 {cnt['提醒']}　日末待追蹤 {len(todo)} 件",

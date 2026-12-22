@@ -1,5 +1,5 @@
 """Outlook executive edition. Keep technical identifiers in local audit reports only."""
-from collections import Counter
+from collections import defaultdict
 from datetime import timedelta
 from html import escape
 import re
@@ -9,9 +9,14 @@ def customer(label):
     if s.startswith('來源') or re.search(r'(?i)[0-9a-f]{8,}|@|待確認|未知',s):return ''
     return s[:36]
 
+def subject_line(source,opened):
+    """一封信一行。這裡只留原信代碼，主旨由 morning.ps1 建立早報時才從 Outlook 讀入，不存進本機檔案。"""
+    when=f'{opened[5:7]}/{opened[8:10]}　' if opened else ''
+    return f'‧ {when}<!--mail:{source}-->（主旨讀不到，原信可能已移動或刪除）<!--/mail-->'
+
 def agenda(todo):
-    groups=Counter()
-    for _,label,line in todo:
+    groups=defaultdict(list)
+    for _,label,line,source,opened in todo:
         who=customer(label)
         body=line.split('　',1)[-1]
         teams=[x for x in ('工程','生管','品保') if x in body]
@@ -41,15 +46,15 @@ def agenda(todo):
             task=(5,'需求確認',f'請向{targets}確認{ask}。')
         elif '計時中' in body:task=(6,'等待回覆',f'已轉交{targets}，尚在回覆期限內。')
         else:task=(6,'進度核對','請核對原始需求與最新進度。')
-        groups[task+(who,)]+=1
-    return sorted(groups.items(),key=lambda r:(r[0][0],-r[1],r[0][1:]))
+        groups[task+(who,)].append((opened or '',source))
+    return sorted(((k,sorted(v)) for k,v in groups.items()),key=lambda r:(r[0][0],-len(r[1]),r[0][1:]))
 
 def render(day,metrics,history):
     cnt,todo,changes,rates=metrics
     departments,miss,observations=history
     morning=day+timedelta(days=1)
     rows=agenda(todo)
-    urgent=sum(n for (priority,*_),n in rows if priority<2)
+    urgent=sum(len(mails) for (priority,*_),mails in rows if priority<2)
     total=len(todo)
     lead=f'尚有 {total} 件業務待追蹤' if total else '目前沒有待追蹤案件'
     if urgent:lead+=f'，其中 {urgent} 件需優先處理'
@@ -68,11 +73,17 @@ def render(day,metrics,history):
     if flow:text('昨日業務往來　'+'　·　'.join(flow))
     if rows:
         heading('今日跟進事項')
-        for (priority,topic,action,who),number in rows[:8]:
+        for (priority,topic,action,who),mails in rows[:8]:
             shade='#9a421b' if priority<2 else '#12364a'
+            subjects=''.join('<br>'+subject_line(s,t) for t,s in mails)
             name=escape((who+'　' if who else '')+topic)
-            out.append(f'<tr><td style="padding:0 28px 9px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f1f6f7"><tr><td style="padding:12px 15px;font-size:11pt;line-height:18pt;color:{shade}"><b>{name}　{number} 件</b><br><span style="color:#294654">{escape(action)}</span></td></tr></table></td></tr>')
-        if len(rows)>8:text(f'另有 {sum(n for _,n in rows[8:])} 件，詳見本機案件日報。')
+            out.append(f'<tr><td style="padding:0 28px 9px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f1f6f7"><tr><td style="padding:12px 15px;font-size:11pt;line-height:18pt;color:{shade}"><b>{name}　{len(mails)} 件</b><span style="color:#213b49">{subjects}</span><br><span style="color:#58707d">{escape(action)}</span></td></tr></table></td></tr>')
+        if len(rows)>8:
+            text(f'另有 {sum(len(mails) for _,mails in rows[8:])} 件')
+            for (_,topic,_,who),mails in rows[8:]:
+                subjects=''.join('<br>'+subject_line(s,t) for t,s in mails)
+                name=escape((who+'　' if who else '')+topic)
+                out.append(f'<tr><td style="padding:2px 28px 6px;font-size:10pt;line-height:17pt"><b>{name}</b>{subjects}</td></tr>')
     insights=[]
     if changes:
         top='、'.join(f'{k}（{v} 封）' for k,v in changes.most_common(3))

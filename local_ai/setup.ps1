@@ -236,7 +236,7 @@ $test.Add_Click({
         $addr=[string]$mail.SenderEmailAddress
         try{if($mail.SenderEmailType -eq 'EX'){$addr=[string]$mail.Sender.GetExchangeUser().PrimarySmtpAddress}}catch{}
         $job=@{subject=[string]$mail.Subject;name=[string]$mail.SenderName;address=$addr;time=$mail.ReceivedTime.ToString('s');
-               conv=[string]$mail.ConversationID;attachments=$mail.Attachments.Count;body=[string]$mail.Body;pool=$pool.items}
+               conv=[string]$mail.ConversationID;attachments=$mail.Attachments.Count;body=[string]$mail.Body;own=@(Get-ToneOwn);pool=$pool.items}
         $r=Invoke-TonePython 'reply' $job
         if($r.text){
             Set-Status "AI 寫好了（$($r.seconds) 秒）。這只是示範，沒有存進 Outlook。"

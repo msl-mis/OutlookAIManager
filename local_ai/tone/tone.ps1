@@ -165,7 +165,7 @@ function Get-AiReply($mail,$entry){
         $pool=Update-TonePool $cfg
         if(!$pool -or !$pool.items.Count){$entry.aiReply='範本（尚無語氣範例）';return $null}
         $job=@{subject=[string]$mail.Subject;name=[string]$mail.SenderName;address=(Get-Smtp $mail);time=$mail.ReceivedTime.ToString('s');
-               conv=[string]$mail.ConversationID;attachments=$mail.Attachments.Count;body=$body;pool=$pool.items}
+               conv=[string]$mail.ConversationID;attachments=$mail.Attachments.Count;body=$body;own=@(Get-ToneOwn);pool=$pool.items}
         $r=Invoke-TonePython 'reply' $job
         if($r.text){$entry.aiReply="AI（$($r.seconds) 秒）";return [string]$r.text}
         $entry.aiReply='範本（'+$(if($r.skip){$r.skip}else{'AI 未完成：'+$r.error})+'）'

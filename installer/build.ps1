@@ -41,7 +41,7 @@ try{
     $oldRun5='8D5BACC4B4E9C908993D409C6B5CF1590AAC4BBC24AA104377AE54E0B84FD04B'
 
     # 2. 蓋上這個庫的程式檔（安裝程式原始碼、說明文件與另行內嵌的檔案除外）
-    $skip='^(README\.md|\.gitignore|installer/.*|FolderInit\.ps1|使用說明.*)$'
+    $skip='^(README\.md|\.gitignore|installer/.*|tests/.*|FolderInit\.ps1|使用說明.*)$'
     foreach($rel in (git -c core.quotepath=false ls-files)){
         if($rel -match $skip){continue}
         $to=Join-Path $stage $rel

@@ -14,14 +14,16 @@ function Get-SmartSourceKey($mail,$internalRfq=$false){
     })
     return Get-Key (@($sender,$row.time,$row.subject,$item.body,$item.attachments,($addresses -join ';'))|ConvertTo-Json -Compress)
 }
-function Test-SmartExisting($mail){
-    if(Get-Existing $mail){return $true}
+# 同交談主題的信很多（例如「詢價」），所以每封都要用來源識別碼或交談識別碼確認，不能只看主題。
+function Test-SmartExisting($mail,$ignore=@()){
+    if(Get-Existing $mail $ignore){return $true}
     $topic=[string]$mail.ConversationTopic
     if(!$topic){$topic=[string]$mail.Subject}
     $safe=$topic.Replace("'","''")
+    $info=Get-HandledContext $mail $ignore
     foreach($box in @($drafts,$aiDrafts,$sent)){
         foreach($m in $box.Items.Restrict("[ConversationTopic] = '$safe'")){
-            if($m.Class -eq 43 -and $m.CreationTime -ge $mail.ReceivedTime){return $true}
+            if(Test-HandledItem $m $mail $info){return $true}
         }
     }
     return $false
@@ -29,8 +31,12 @@ function Test-SmartExisting($mail){
 function Complete-SmartDrafts {
     $dir=Get-RiskDirectory
     $processed=0
-    foreach($entry in $state.records.Values){
-        if($entry.status -ne '6E待建稿' -or $entry.actions.Count -ne 0){continue}
+    $now=Get-Date
+    foreach($entry in @($state.records.Values)){
+        # 第一次建稿，或之前暫時失敗、已到重試時間的那一組
+        $resume=Test-RetryDue $entry 'smart' $now
+        if(!$resume -and $entry.status -ne '6E待建稿'){continue}
+        if(!$resume -and $entry.actions.Count -ne 0){continue}
         if($processed -ge 2){break}
         $mail=$null
         $ready=$null
@@ -46,7 +52,10 @@ function Complete-SmartDrafts {
             $data=Get-Content -LiteralPath $ready -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable -DateKind String
             $mail=$ctx.GetItemFromID($entry.eid,$inbox.StoreID)
             if(!$mail -or $mail.Parent.EntryID -ne $entry.folder -or $mail.EntryID -ne $entry.eid){throw 'Mail moved'}
-            if((Get-SmartSourceKey $mail ($entry.internalRfq -or $entry.photoInternal)) -ne $entry.smartKey -or (Test-SmartExisting $mail)){
+            # 接續：已驗證的草稿保留；沒建成的作廢；存了一半的轉人工核對
+            if($resume){Resume-Actions $mail $entry;Save-Progress}
+            if((Get-SmartSourceKey $mail ($entry.internalRfq -or $entry.photoInternal)) -ne $entry.smartKey -or (Test-SmartExisting $mail (Get-OwnTokens $entry))){
+                if($entry.actions.Count){throw 'Partial draft needs review'}
                 $entry.status='待確認'
                 $entry.smartCheck='原信或處理狀態已變更'
                 Save-Progress
@@ -59,22 +68,23 @@ function Complete-SmartDrafts {
             $entry.needed=if($noForward){1}else{2}
             $entry.status='準備'
             Save-Progress
-            Create-Prepared $mail @{kind='reply';team='';text=[string]$data.reply} $entry
-            if(!$noForward){Create-Prepared $mail @{kind='forward';team='工程';text=[string]$data.engineering} $entry}
+            # 兩封視為同一組：已完成的不重建，只補缺少的那封
+            if(!(Test-DoneKind $entry 'reply')){Create-Prepared $mail @{kind='reply';team='';text=[string]$data.reply} $entry}
+            if(!$noForward -and !(Test-DoneKind $entry 'forward' '工程')){Create-Prepared $mail @{kind='forward';team='工程';text=[string]$data.engineering} $entry}
+            if(@($entry.actions|Where-Object {$_.phase -in @('verified','sent')}).Count -ne $entry.needed){throw 'Draft verification failed'}
+            # 兩封都驗證完成，才貼最終標籤
             $label=if($noForward){'待回覆'}else{'待回覆及轉發'}
             Set-Label $mail $label
             $entry.status=$label
             $entry.smartBuilt=$true
+            Clear-RetryState $entry
             Save-Progress
         }catch{
-            $entry.status='需核對'
-            $entry.line=$_.InvocationInfo.ScriptLineNumber
-            $entry.error=$_.Exception.GetBaseException().HResult.ToString('X8')
-            if($mail){try{Set-Label $mail '草稿需核對'}catch{}}
-            Save-Progress
+            Set-Failure $entry $_ $mail 'smart'
         }finally{
             if($script:enable7A -and $entry.status -ne '6E待建稿'){$entry.caseIndexed=$false}
-            if($ready -and $entry.status -ne '6E待建稿' -and (Test-Path -LiteralPath $ready)){
+            # 還要重試的，保留 .ready 工作檔
+            if($ready -and $entry.status -notin @('6E待建稿','待重試') -and (Test-Path -LiteralPath $ready)){
                 [IO.File]::Delete($ready)
             }
         }

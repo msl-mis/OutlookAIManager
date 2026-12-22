@@ -13,9 +13,10 @@ function Save-Progress {
     [IO.File]::WriteAllText($tmp,($state|ConvertTo-Json -Depth 12 -Compress))
     [IO.File]::Move($tmp,$db,$true)
 }
+$script:labelPalette=@{'待確認'=2;'待歸檔'=5;'待回覆'=1;'待轉發'=8;'待回覆及轉發'=9;'草稿需核對'=3}
 function Set-Label($source,$label) {
     if($settings.teamMode -and !$settings.labels){return}
-    $palette=@{'待確認'=2;'待歸檔'=5;'待回覆'=1;'待轉發'=8;'待回覆及轉發'=9;'草稿需核對'=3}
+    $palette=$script:labelPalette
     if(!$palette.ContainsKey($label)){throw 'Unexpected label'}
     $cat='業務｜'+$label
     $categories=$ctx.Categories
@@ -86,6 +87,8 @@ function Add-Intro($draft,$text){
         $html=[string]$draft.HTMLBody
         $line=[Net.WebUtility]::HtmlEncode($text).Replace("`n",'<br>')
         $match=[regex]::Match($html,'(?is)<body\b[^>]*>')
+        # 找不到 <body> 就不硬插，交給人工核對，避免把開場白放到 HTML 最前面。
+        if(!$match.Success){throw 'Review HTML body'}
         $at=$match.Index+$match.Length
         $draft.HTMLBody=$html.Insert($at,"<div>$line</div><br>")
     }elseif($draft.BodyFormat -in @(0,1)){
@@ -95,23 +98,75 @@ function Add-Intro($draft,$text){
 function Get-Tag($item){
     try{return [string]$item.UserProperties.Find('LocalBusinessDraftID',$true).Value}catch{return ''}
 }
-function Get-Existing($source){
+# 草稿上的來源信識別碼（由原信的 Internet Message-ID 與寄件者算出，原信搬資料夾也不變）。
+function Get-SourceId($source){
+    return Get-Key ('source|'+(Get-StableKey $source))
+}
+function Get-SourceTag($item){
+    try{return [string]$item.UserProperties.Find('LocalBusinessSourceID',$true).Value}catch{return ''}
+}
+# 舊版草稿沒有來源識別碼：用 progress.json 裡的草稿 token 找回當初是哪一封原信。
+function Find-TokenOwner($token){
+    if(!$token -or !$state.records){return $null}
+    foreach($k in @($state.records.Keys)){
+        $r=$state.records[$k]
+        foreach($op in @($r.actions)){
+            if($op -and $op.token -ceq $token){return @{key=$k;entry=$r}}
+        }
+    }
+    return $null
+}
+# 這封草稿或寄出信，是否代表「這封原信」已經處理過。主旨相同不夠，要有更強的關聯。
+function Test-HandledItem($m,$source,$ctxInfo){
+    if($m.Class -ne 43 -or $m.CreationTime -lt $source.ReceivedTime){return $false}
+    $tag=Get-Tag $m
+    if($tag){
+        if($ctxInfo.ignore.ContainsKey($tag)){return $false}
+        $origin=Get-SourceTag $m
+        if($origin){return ($origin -ceq $ctxInfo.sourceId)}
+        $owner=Find-TokenOwner $tag
+        if($owner){
+            return (($owner.key -ceq $ctxInfo.key) -or
+                    ($owner.entry.stable -and $owner.entry.stable -ceq $ctxInfo.stable) -or
+                    ($owner.entry.eid -and $owner.entry.eid -ceq $ctxInfo.eid) -or
+                    ($owner.entry.newKey -and $owner.entry.newKey -ceq $ctxInfo.key))
+        }
+    }
+    # 本人自己寫的草稿或回信：必須是同一個交談。查不到交談識別碼時保守地當作已處理，避免重複建稿。
+    if(!$ctxInfo.conv){return $true}
+    $other=''
+    try{$other=[string]$m.ConversationID}catch{}
+    if(!$other){return $true}
+    return ($other -ceq $ctxInfo.conv)
+}
+function Get-HandledContext($source,$ignore){
+    $conv=''
+    try{$conv=[string]$source.ConversationID}catch{}
+    $stable=Get-StableKey $source
+    $set=@{}
+    foreach($t in @($ignore)){if($t){$set[[string]$t]=$true}}
+    return @{sourceId=(Get-Key ('source|'+$stable));stable=$stable;conv=$conv;eid=[string]$source.EntryID;key=(Get-Key $source.EntryID);ignore=$set}
+}
+function Get-Existing($source,$ignore=@()){
     $verb=0
     try{$verb=$source.PropertyAccessor.GetProperty('http://schemas.microsoft.com/mapi/proptag/0x10810003')}catch{}
     if($verb -in 102,103,104){return $true}
+    $info=Get-HandledContext $source $ignore
     $escaped=$source.Subject.Replace("'","''")
     foreach($box in @($drafts,$aiDrafts,$sent)){
         foreach($m in $box.Items.Restrict("[Subject] = '$escaped'")){
-            if($m.Class -eq 43 -and $m.CreationTime -ge $source.ReceivedTime){return $true}
+            if(Test-HandledItem $m $source $info){return $true}
         }
     }
     return $false
 }
 # 同一串往來有較新的來信，或本人已在這串回過信：舊的這封不再擬回覆，草稿只針對最新一封。
+# 查詢失敗不能當作「沒有較新的信」，改成可重試的錯誤。
 function Test-NewerInThread($source){
+    $conv=''
+    try{$conv=[string]$source.ConversationID}catch{throw 'Thread check unavailable'}
+    if(!$conv){return $false}
     try{
-        $conv=[string]$source.ConversationID
-        if(!$conv){return $false}
         $topic=([string]$source.ConversationTopic).Replace("'","''")
         foreach($box in @($source.Parent,$sent)){
             foreach($m in $box.Items.Restrict("[ConversationTopic] = '$topic'")){
@@ -120,8 +175,124 @@ function Test-NewerInThread($source){
                 if($when -gt $source.ReceivedTime){return $true}
             }
         }
-    }catch{}
+    }catch{throw 'Thread check unavailable'}
     return $false
+}
+# ---- 錯誤分類：只有暫時性的技術問題可以自動重試，其餘一律人工核對 ----
+$script:retryDelays=@(10,30,120)
+function Get-ErrorInfo($err){
+    $ex=$err.Exception
+    $base=$ex.GetBaseException()
+    $code=$base.HResult.ToString('X8')
+    $msg=[string]$ex.Message
+    $category='unknown'
+    switch -Regex ($msg){
+        '^Thread check unavailable$'            {$category='outlook_busy';break}
+        '^Local planning failed$'               {$category='planner_failed';break}
+        '^Attachment verification unavailable$' {$category='temp_file';break}
+        '^Partial draft needs review$'          {$category='partial_draft';break}
+        'recipient|sender|SMTP|address'         {$category='recipient_resolution';break}
+        'changed|moved|eligibility'             {$category='source_changed';break}
+        'attachment'                            {$category='attachment_mismatch';break}
+        'verif|destination'                     {$category='draft_verification';break}
+        'draft text'                            {$category='draft_text';break}
+        'HTML body|Rich text'                   {$category='body_format';break}
+    }
+    if($category -eq 'unknown'){
+        # Outlook 忙碌、RPC 暫時中斷、MAPI 網路錯誤
+        if($code -in @('80010001','8001010A','800706BA','800706BE','80040115','8004011D')){$category='outlook_busy'}
+        elseif($base -is [IO.IOException] -or $base -is [UnauthorizedAccessException]){$category='temp_file'}
+    }
+    $retry=$category -in @('outlook_busy','planner_failed','temp_file')
+    return @{category=$category;code=$code;retry=$retry}
+}
+# 已經存進 Outlook 但還沒驗證完成的草稿：不能自動重來，否則可能重複。
+function Test-PartialDraft($entry){
+    foreach($op in @($entry.actions)){
+        if($op -and $op.phase -in @('saved','moved')){return $true}
+    }
+    return $false
+}
+# 一個階段成功、進入下一階段（或完成）時，重試次數與舊的錯誤資訊歸零。
+function Clear-RetryState($entry){
+    foreach($k in 'attempts','attemptStage','lastAttempt','nextRetry','retryStage','errorCategory','error','line'){
+        if($entry.ContainsKey($k)){$entry.Remove($k)}
+    }
+}
+function Set-Failure($entry,$err,$mail,$stage){
+    $info=Get-ErrorInfo $err
+    # 重試次數分階段計算：換了階段就重新從 0 算，每個階段都有完整的重試額度
+    if($entry.ContainsKey('attemptStage') -and $entry.attemptStage -ne $stage){$entry.attempts=0}
+    $entry.attemptStage=$stage
+    $entry.line=$err.InvocationInfo.ScriptLineNumber
+    $entry.error=$info.code
+    $entry.errorCategory=$info.category
+    $entry.attempts=1+[int]$entry.attempts
+    $entry.lastAttempt=(Get-Date).ToString('s')
+    if($info.retry -and !(Test-PartialDraft $entry) -and $entry.attempts -le $script:retryDelays.Count){
+        $entry.status='待重試'
+        $entry.retryStage=$stage
+        $entry.nextRetry=(Get-Date).AddMinutes($script:retryDelays[$entry.attempts-1]).ToString('s')
+    }else{
+        $entry.status='需核對'
+        if($entry.ContainsKey('nextRetry')){$entry.Remove('nextRetry')}
+        # 已經被移到其他資料夾的信不再貼標籤
+        if($mail){try{if(!$entry.folder -or $mail.Parent.EntryID -ceq $entry.folder){Set-Label $mail '草稿需核對'}}catch{}}
+    }
+    Save-Progress
+}
+function Test-RetryDue($entry,$stage,$now){
+    if($entry.status -ne '待重試' -or $entry.retryStage -ne $stage){return $false}
+    if(!$entry.nextRetry){return $true}
+    return ([datetime]$entry.nextRetry -le $now)
+}
+# 找出 token 對應、仍在草稿匣或 AI秘書 裡的草稿。
+function Find-TaggedDraft($source,$token){
+    $escaped=([string]$source.Subject).Replace("'","''")
+    foreach($box in @($drafts,$aiDrafts)){
+        if(!$box){continue}
+        foreach($m in $box.Items.Restrict("[Subject] = '$escaped'")){
+            if((Get-Tag $m) -ceq $token){return $m}
+        }
+    }
+    return $null
+}
+# 接續之前中斷的建稿：已驗證的草稿保留，沒建成的作廢重建，存了一半的交給人工。
+function Resume-Actions($source,$entry){
+    $keep=@()
+    foreach($op in @($entry.actions)){
+        if(!$op){continue}
+        if($op.phase -in @('verified','sent')){$keep+=,$op;continue}
+        if($op.phase -eq 'preparing' -and !(Find-TaggedDraft $source $op.token)){continue}
+        throw 'Partial draft needs review'
+    }
+    $entry.actions=$keep
+}
+function Test-DoneKind($entry,$kind,$team=''){
+    foreach($op in @($entry.actions)){
+        if(!$op -or $op.phase -notin @('verified','sent') -or $op.kind -ne $kind){continue}
+        if($kind -eq 'forward' -and [string]$op.team -ne [string]$team){continue}
+        return $true
+    }
+    return $false
+}
+function Get-OwnTokens($entry){
+    return @(foreach($op in @($entry.actions)){if($op -and $op.token){[string]$op.token}})
+}
+function Retry-Pending($now){
+    $count=0
+    foreach($key in @($state.records.Keys)){
+        $entry=$state.records[$key]
+        if(!(Test-RetryDue $entry 'source' $now)){continue}
+        if($count -ge 5){break}
+        $count++
+        $mail=$null
+        try{
+            $mail=$ctx.GetItemFromID($entry.eid,$inbox.StoreID)
+            if(!$mail -or $mail.Parent.EntryID -ne $entry.folder -or (Get-Key ('s'+$mail.Subject)) -ne $entry.subjectHash){throw 'Mail moved'}
+        }catch{Set-Failure $entry $_ $null 'source';continue}
+        Process-Source $mail $key $entry.stable $entry
+    }
 }
 function Create-Prepared($source,$instruction,$entry){
     if($script:enable7F){Set-DraftPreference7F $source $instruction $entry}
@@ -144,6 +315,9 @@ function Create-Prepared($source,$instruction,$entry){
     if($draft.Subject -cne $source.Subject){throw 'Subject changed'}
     $property=$draft.UserProperties.Add('LocalBusinessDraftID',1,$false)
     $property.Value=$op.token
+    $sourceId=Get-SourceId $source
+    $origin=$draft.UserProperties.Add('LocalBusinessSourceID',1,$false)
+    $origin.Value=$sourceId
     $existingFiles=Get-FileCounts $draft
     $expectedFiles=Get-FileCounts $source $existingFiles $draft
     if($entry.smartFiles -and (Get-SmartFileKey $expectedFiles) -ne $entry.smartFiles){throw 'Source files changed'}
@@ -153,7 +327,7 @@ function Create-Prepared($source,$instruction,$entry){
     Save-Progress
     $saved=$ctx.GetItemFromID($draft.EntryID,$drafts.StoreID)
     if(!$saved -or $saved.Sent -or $saved.Parent.EntryID -ne $drafts.EntryID -or
-       $saved.Subject -cne $source.Subject -or (Get-Tag $saved) -ne $op.token -or
+       $saved.Subject -cne $source.Subject -or (Get-Tag $saved) -ne $op.token -or (Get-SourceTag $saved) -cne $sourceId -or
        ($kind -eq 'forward' -and !(Test-ForwardRecipients $saved $instruction.team))){throw 'Draft verification failed'}
     if($kind -in @('reply','final')){Assert-ReplyPeople $saved $expectedPeople}
     Assert-DraftFiles $saved $expectedFiles
@@ -166,7 +340,7 @@ function Create-Prepared($source,$instruction,$entry){
     Save-Progress
     $final=$ctx.GetItemFromID($moved.EntryID,$aiDrafts.StoreID)
     if(!$final -or $final.Sent -or $final.Parent.EntryID -ne $aiDrafts.EntryID -or
-       $final.Subject -cne $source.Subject -or (Get-Tag $final) -ne $op.token -or
+       $final.Subject -cne $source.Subject -or (Get-Tag $final) -ne $op.token -or (Get-SourceTag $final) -cne $sourceId -or
        ($kind -eq 'forward' -and !(Test-ForwardRecipients $final $instruction.team))){throw 'Final draft verification failed'}
     if($kind -in @('reply','final')){Assert-ReplyPeople $final $expectedPeople}
     Assert-DraftFiles $final $expectedFiles
@@ -218,14 +392,21 @@ function Save-RfqSummary($plan,$mail,$key,$entry){
         catch{$entry.riskIssue=$true}
     }catch{$entry.rfqStatus='摘要儲存失敗'}
 }
-function Process-Source($mail,$key,$stableKey=''){
-    $entry=@{stable=$stableKey;status='準備';actions=@();eid=$mail.EntryID;folder=$mail.Parent.EntryID;subjectHash=(Get-Key ('s'+$mail.Subject))}
-    if($script:enable7A){
+function Process-Source($mail,$key,$stableKey='',$prior=$null){
+    if($prior){
+        # 重試：沿用同一筆紀錄（保留重試次數與已驗證的草稿）
+        $entry=$prior
+        $entry.status='準備'
+    }else{
+        $entry=@{stable=$stableKey;status='準備';actions=@();eid=$mail.EntryID;folder=$mail.Parent.EntryID;subjectHash=(Get-Key ('s'+$mail.Subject));received=$mail.ReceivedTime.ToString('s');seenAt=(Get-Date).ToString('s')}
+    }
+    if($script:enable7A -and !$prior){
         try{$entry.caseEvidence=Get-CaseMeta $mail}catch{$entry.caseEvidence=@{}}
     }
     $state.records[$key]=$entry
     Save-Progress
     try{
+        if($prior){Resume-Actions $mail $entry;Save-Progress}
         if($script:enable7B -and (Test-DirectFollowup $entry.caseEvidence)){
             Read-DepartmentReply $mail $entry
             return
@@ -233,6 +414,7 @@ function Process-Source($mail,$key,$stableKey=''){
         $plan=Get-Plan $mail $key
         if($plan.personalRule){
             # 個人回覆規則：不擬草稿、不貼分類標籤，也不算進待確認
+            Clear-RetryState $entry
             $entry.status='依規則略過'
             $entry.ruleReason=[string]$plan.ruleReason
             Save-Progress
@@ -241,7 +423,7 @@ function Process-Source($mail,$key,$stableKey=''){
         if($script:enable7C -and $plan.needs7c){$entry.needs7c=$plan.needs7c}
         try{Add-TechSummary $plan $mail $entry}catch{$entry.techStatus='解析失敗'}
         if($script:enable6E -and $plan.smart){
-            if(Test-SmartExisting $mail){
+            if(Test-SmartExisting $mail (Get-OwnTokens $entry)){
                 $plan.smart=$null
                 $plan.drafts=@()
                 $plan.tag='待確認'
@@ -256,30 +438,33 @@ function Process-Source($mail,$key,$stableKey=''){
         Save-RfqSummary $plan $mail $key $entry
         if($entry.draftTicket){
             if($entry.riskIssue -or !$entry.jobName -or $entry.rfqStatus -ne '已整理'){throw 'Draft queue unavailable'}
+            # source 階段完成，進入 smart 階段：重試次數重新計算
+            Clear-RetryState $entry
             $entry.status='6E待建稿'
             Save-Progress
             return
         }
-        if($plan.drafts.Count -and ((Get-Existing $mail) -or (Test-NewerInThread $mail))){
+        $mine=Get-OwnTokens $entry
+        if($plan.drafts.Count -and ((Get-Existing $mail $mine) -or (Test-NewerInThread $mail))){
+            if($entry.actions.Count){throw 'Partial draft needs review'}
             $plan=@{tag='待確認';drafts=@()}
         }
         $entry.needed=$plan.drafts.Count
-        if($plan.tag -eq '待歸檔'){Complete-Source $mail $entry;return}
+        if($plan.tag -eq '待歸檔'){Clear-RetryState $entry;Complete-Source $mail $entry;return}
+        # 重試時，已驗證完成的草稿不重建，只補缺少的
+        $todo=@($plan.drafts|Where-Object {!(Test-DoneKind $entry $_.kind ([string]$_.team))})
         if($script:enable6E -and (Get-Command Get-AiReply -ErrorAction SilentlyContinue)){
-            foreach($instruction in $plan.drafts){
+            foreach($instruction in $todo){
                 if($instruction.kind -eq 'reply'){$ai=Get-AiReply $mail $entry;if($ai){$instruction.text=$ai}}
             }
         }
-        foreach($instruction in $plan.drafts){Create-Prepared $mail $instruction $entry}
+        foreach($instruction in $todo){Create-Prepared $mail $instruction $entry}
         Set-Label $mail $plan.tag
         $entry.status=$plan.tag
+        Clear-RetryState $entry
         Save-Progress
     }catch{
-        $entry.status='需核對'
-        $entry.line=$_.InvocationInfo.ScriptLineNumber
-        $entry.error=$_.Exception.GetBaseException().HResult.ToString('X8')
-        try{Set-Label $mail '草稿需核對'}catch{}
-        Save-Progress
+        Set-Failure $entry $_ $mail 'source'
     }
 }
 function Confirm-Sent {

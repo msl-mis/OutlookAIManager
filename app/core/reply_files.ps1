@@ -86,8 +86,14 @@ function Get-FileCounts($mail,$missingFromDraft=$null,$target=$null){
     return $counts
 }
 function Assert-DraftFiles($draft,$expected){
+    # Both directions: nothing missing, nothing extra, same count for every file.
     $actual=Get-FileCounts $draft
+    if($null -eq $expected){throw 'Review attachment content or count'}
+    if($actual.Count -ne $expected.Count){throw 'Review attachment content or count'}
     foreach($key in $expected.Keys){
-        if($actual[$key] -ne $expected[$key]){throw 'Review attachment content or count'}
+        if(!$actual.ContainsKey($key) -or [int]$actual[$key] -ne [int]$expected[$key]){throw 'Review attachment content or count'}
+    }
+    foreach($key in $actual.Keys){
+        if(!$expected.ContainsKey($key) -or [int]$expected[$key] -ne [int]$actual[$key]){throw 'Review attachment content or count'}
     }
 }

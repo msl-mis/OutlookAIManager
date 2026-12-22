@@ -30,7 +30,7 @@ function Get-DecisionInput($mail,$row,$own) {
             if($addr -notmatch '^[^/@\s]+@[^@\s]+$'){
                 try {$addr=[string]$person.PropertyAccessor.GetProperty('http://schemas.microsoft.com/mapi/proptag/0x39FE001F')}catch{continue}
             }
-            if($addr -in $own){
+            if($addr.ToLowerInvariant() -in $own){
                 $info.direct=$true
                 $info.selfNames+=@($addr.Split('@')[0])
                 try{if($person.Name){$info.selfNames+=@([string]$person.Name)}}catch{}

@@ -290,18 +290,12 @@ internal class Setup : Form
 	public static void Upgrade(string root, bool optin)
 	{
 		Safe(root);
-		foreach (Process p in Running())
-		{
-			try
-			{
-				if (string.Equals(p.MainModule.FileName, ExeIn(root), StringComparison.OrdinalIgnoreCase))
-				{
-					throw new IOException("請先在通知區域結束 Outlook AI 秘書。");
-				}
-			}
-			catch (Win32Exception) { }
-			catch (InvalidOperationException) { }
-		}
+		// 更新前自動結束這個資料夾裡正在執行的秘書和它的背景程式，不用使用者自己去關。
+		StopSecretary(root);
+		CleanStale(root);
+		// 別的程式（不是秘書）還站在這個資料夾裡：先說清楚是誰，不浪費時間解壓縮
+		string holders = Holders(root);
+		if (holders.Length > 0) throw new IOException("無法更新：安裝資料夾正被其他程式使用（" + holders + "）。請先關閉那個程式，再按「重試」。原本的安裝沒有變動。");
 		Safe(Data(root, "app\\core"));
 		Safe(Data(root, "app\\habits"));
 		string settingsPath = Data(root, "app\\core\\settings.json");
@@ -323,44 +317,173 @@ internal class Setup : Form
 		string backup = root + "-升級備份-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + id.Substring(0, 6);
 		string lockPath = Data(root, "app\\habits\\session.lock");
 		List<string[]> moved = new List<string[]>();
-		using (File.Exists(lockPath) ? File.Open(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None) : null)
+		try
 		{
-			Unpack(fresh, json.Serialize(settings));
-			Keep(root, root, fresh);
-			Migrate(fresh);
-			foreach (string m in Moved)
+			using (File.Exists(lockPath) ? File.Open(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None) : null)
 			{
-				string from = Path.Combine(root, m), to = Path.Combine(fresh, m);
-				if (Directory.Exists(from) && !Directory.Exists(to))
+				Unpack(fresh, json.Serialize(settings));
+				Keep(root, root, fresh);
+				Migrate(fresh);
+				foreach (string m in Moved)
 				{
-					Safe(from);
-					Directory.CreateDirectory(Path.GetDirectoryName(to));
-					Directory.Move(from, to);
-					moved.Add(new string[] { to, from });
+					string from = Path.Combine(root, m), to = Path.Combine(fresh, m);
+					if (Directory.Exists(from) && !Directory.Exists(to))
+					{
+						Safe(from);
+						Directory.CreateDirectory(Path.GetDirectoryName(to));
+						Directory.Move(from, to);
+						moved.Add(new string[] { to, from });
+					}
 				}
 			}
+			MoveRetry(root, backup);
 		}
-		try
+		catch (Exception ex)
 		{
-			Directory.Move(root, backup);
-		}
-		catch
-		{
+			// 原安裝完全不變：搬過去的 AI 模型搬回來，刪掉沒用到的新版暫存資料夾
 			foreach (string[] m in moved) Directory.Move(m[0], m[1]);
-			throw;
+			try { if (Directory.Exists(fresh)) DeleteTree(fresh); } catch { }
+			throw Busy(ex, root);
 		}
 		try
 		{
-			Directory.Move(fresh, root);
+			MoveRetry(fresh, root);
 		}
-		catch
+		catch (Exception ex)
 		{
 			Directory.Move(backup, root);
 			foreach (string[] m in moved) Directory.Move(m[0], m[1]);
-			throw;
+			try { if (Directory.Exists(fresh)) DeleteTree(fresh); } catch { }
+			throw Busy(ex, root);
 		}
 		// 資料都已帶到新版，舊版備份不留在電腦上。
 		try { DeleteTree(backup); } catch { }
+	}
+
+	// 執行檔放在安裝資料夾裡的程式：秘書主程式、背景的 PowerShell／Python、AI 語氣用的 llama-server。
+	private static List<Process> ProcessesUnder(string root)
+	{
+		string prefix = Path.GetFullPath(root).TrimEnd('\\') + "\\";
+		List<Process> list = new List<Process>();
+		int self = Process.GetCurrentProcess().Id;
+		foreach (Process p in Process.GetProcesses())
+		{
+			if (p.Id == self) continue;
+			try
+			{
+				string file = p.MainModule.FileName;
+				if (file != null && file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) list.Add(p);
+			}
+			catch (Win32Exception) { }
+			catch (InvalidOperationException) { }
+		}
+		return list;
+	}
+
+	// 先結束通知區域的秘書；背景程式發現秘書結束後會自己收尾，給它一點時間，還沒結束的才強制結束。
+	public static void StopSecretary(string root)
+	{
+		string exe = ExeIn(root);
+		foreach (Process p in ProcessesUnder(root))
+		{
+			string name = p.ProcessName;
+			if (name.Equals("OutlookAISecretary", StringComparison.OrdinalIgnoreCase) || name.Equals("RUN_5", StringComparison.OrdinalIgnoreCase))
+			{
+				try { p.Kill(); p.WaitForExit(5000); } catch { }
+			}
+		}
+		DateTime until = DateTime.Now.AddSeconds(60);
+		while (ProcessesUnder(root).Count > 0 && DateTime.Now < until) System.Threading.Thread.Sleep(1000);
+		foreach (Process p in ProcessesUnder(root))
+		{
+			try { p.Kill(); p.WaitForExit(5000); } catch { }
+		}
+		if (ProcessesUnder(root).Count > 0) throw new IOException("秘書的背景程式無法結束。請重新開機後再執行更新。");
+	}
+
+	// 之前更新失敗留下的暫存資料夾（安裝資料夾名稱 + .new-8 碼）：裡面只有新版程式和資料的副本，可以刪。
+	private static void CleanStale(string root)
+	{
+		string full = Path.GetFullPath(root).TrimEnd('\\');
+		string parent = Path.GetDirectoryName(full);
+		string name = Path.GetFileName(full);
+		if (parent == null) return;
+		foreach (string d in Directory.GetDirectories(parent, name + ".new-*"))
+		{
+			string tail = Path.GetFileName(d).Substring(name.Length + 5);
+			if (tail.Length != 8) continue;
+			bool hex = true;
+			foreach (char c in tail) if (!Uri.IsHexDigit(c)) hex = false;
+			if (!hex || (File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) continue;
+			try { DeleteTree(d); } catch { }
+		}
+	}
+
+	// 防毒軟體或檔案索引可能短暫開著檔案：搬資料夾失敗時等一下再試幾次。
+	private static void MoveRetry(string from, string to)
+	{
+		for (int i = 0; ; i++)
+		{
+			try
+			{
+				Directory.Move(from, to);
+				return;
+			}
+			catch (IOException)
+			{
+				if (i >= 9) throw;
+				System.Threading.Thread.Sleep(2000);
+			}
+		}
+	}
+
+	// 「檔案正在使用中」改成看得懂的說明，並列出還開著的程式。
+	private static Exception Busy(Exception ex, string root)
+	{
+		if (!(ex is IOException) || ex.Message.Contains("秘書")) return ex;
+		string who = Holders(root);
+		return new IOException("安裝資料夾裡有檔案正被其他程式使用" + (who.Length > 0 ? "（" + who + "）" : "") + "。請關閉開著這個資料夾的檔案總管視窗或其他程式後按「重試」；仍不行請重新開機再更新。原本的安裝沒有變動。", ex);
+	}
+
+	// 其他程式把工作資料夾設在安裝資料夾裡（例如開著這個資料夾的開發工具）：列出程式名稱和啟動它的程式。
+	private static string Holders(string root)
+	{
+		string prefix = Path.GetFullPath(root).TrimEnd('\\') + "\\";
+		List<string> names = new List<string>();
+		foreach (Process p in ProcessesUnder(root)) if (!names.Contains(p.ProcessName)) names.Add(p.ProcessName);
+		int self = Process.GetCurrentProcess().Id;
+		foreach (Process p in Process.GetProcesses())
+		{
+			if (p.Id == self) continue;
+			string cwd = ProcCwd.Get(p.Id);
+			if (cwd == null || !(cwd.TrimEnd('\\') + "\\").StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+			string name = p.ProcessName;
+			string top = TopApp(p.Id);
+			if (top != null && !top.Equals(name, StringComparison.OrdinalIgnoreCase)) name = top + " 的 " + name;
+			if (!names.Contains(name)) names.Add(name);
+		}
+		return names.Count > 0 ? "仍在使用：" + string.Join("、", names.ToArray()) : "";
+	}
+
+	// 往上找啟動它的應用程式（略過 cmd、PowerShell、uv 這類中間程式），方便使用者知道要關哪一個。
+	private static string TopApp(int pid)
+	{
+		try
+		{
+			string found = null;
+			for (int i = 0; i < 8; i++)
+			{
+				int parent = ProcCwd.Parent(pid);
+				if (parent == 0) break;
+				string name;
+				try { name = Process.GetProcessById(parent).ProcessName; } catch { break; }
+				if (name.Equals("explorer", StringComparison.OrdinalIgnoreCase) || name.Equals("svchost", StringComparison.OrdinalIgnoreCase)) break;
+				if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^(cmd|conhost|powershell|pwsh|uv|uvx|python|pythonw|node|windows-mcp)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) found = name;
+				pid = parent;
+			}
+			return found;
+		}
+		catch { return null; }
 	}
 
 	private static void DeleteTree(string dir)
@@ -758,7 +881,7 @@ internal class Setup : Form
 		Controls.Clear();
 		Desk.Text(this, "更新 Outlook AI 秘書", 20, 45, true);
 		string from = InstalledVersion();
-		Desk.Text(this, (from != null ? "目前版本 " + from + "，" : "") + "更新到版本 " + Ver.Version + "。帳戶、設定、紀錄和學習資料都會保留。\n更新前請先在通知區域的信封圖示按右鍵，選「結束 Outlook AI 秘書」。", 70, 66, false);
+		Desk.Text(this, (from != null ? "目前版本 " + from + "，" : "") + "更新到版本 " + Ver.Version + "。帳戶、設定、紀錄和學習資料都會保留。\n更新時會自動結束正在執行的秘書，更新完成後再重新開啟。", 70, 66, false);
 		Label head = Desk.Text(this, "本次更新內容", 140, 24, false);
 		head.Font = new System.Drawing.Font(head.Font, System.Drawing.FontStyle.Bold);
 		Desk.Text(this, Changes(from), 166, 90, false);
@@ -1191,5 +1314,62 @@ internal class Setup : Form
 		{
 			Application.Run(f);
 		}
+	}
+}
+
+// 讀其他程式目前的工作資料夾（例如別的軟體把工作資料夾設在安裝資料夾裡，Windows 就不讓更新換掉資料夾）。只讀，不改任何東西。
+internal static class ProcCwd
+{
+	[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+	private struct Basic { public IntPtr Exit; public IntPtr Peb; public IntPtr Affinity; public IntPtr Priority; public IntPtr Id; public IntPtr Parent; }
+	[System.Runtime.InteropServices.DllImport("ntdll.dll")]
+	private static extern int NtQueryInformationProcess(IntPtr h, int c, ref Basic i, int l, out int r);
+	[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+	private static extern IntPtr OpenProcess(int access, bool inherit, int pid);
+	[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+	private static extern bool ReadProcessMemory(IntPtr h, IntPtr a, byte[] b, int n, out IntPtr r);
+	[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+	private static extern bool CloseHandle(IntPtr h);
+
+	public static int Parent(int pid)
+	{
+		IntPtr h = OpenProcess(0x0400 | 0x1000, false, pid);
+		if (h == IntPtr.Zero) h = OpenProcess(0x1000, false, pid);
+		if (h == IntPtr.Zero) return 0;
+		try
+		{
+			Basic b = new Basic();
+			int r;
+			if (NtQueryInformationProcess(h, 0, ref b, System.Runtime.InteropServices.Marshal.SizeOf(b), out r) != 0) return 0;
+			return (int)(long)b.Parent;
+		}
+		catch { return 0; }
+		finally { CloseHandle(h); }
+	}
+
+	public static string Get(int pid)
+	{
+		if (IntPtr.Size != 8) return null;
+		IntPtr h = OpenProcess(0x0410, false, pid);
+		if (h == IntPtr.Zero) return null;
+		try
+		{
+			Basic b = new Basic();
+			int r;
+			if (NtQueryInformationProcess(h, 0, ref b, System.Runtime.InteropServices.Marshal.SizeOf(b), out r) != 0 || b.Peb == IntPtr.Zero) return null;
+			byte[] p = new byte[8];
+			IntPtr n;
+			if (!ReadProcessMemory(h, b.Peb + 0x20, p, 8, out n)) return null;
+			IntPtr pp = (IntPtr)BitConverter.ToInt64(p, 0);
+			byte[] u = new byte[16];
+			if (!ReadProcessMemory(h, pp + 0x38, u, 16, out n)) return null;
+			int len = BitConverter.ToUInt16(u, 0);
+			if (len == 0 || len > 4096) return null;
+			byte[] s = new byte[len];
+			if (!ReadProcessMemory(h, (IntPtr)BitConverter.ToInt64(u, 8), s, len, out n)) return null;
+			return System.Text.Encoding.Unicode.GetString(s);
+		}
+		catch { return null; }
+		finally { CloseHandle(h); }
 	}
 }
